@@ -1,0 +1,454 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">₹</span>
+    <span>Generate Unit Invoice (Separate Billing Title)</span>
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{{ request.get_full_path }}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="save_and_print" id="saveAndPrintFlag" value="0">
+  <input type="hidden" name="submit_action" id="submitActionFlag" value="{% if can_generate_invoice %}create_invoice{% else %}send_to_billing{% endif %}">
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  {% for po in prefill_orders %}
+    <input type="hidden" name="fulfilled_order_ids" value="{{ po.pk }}">
+  {% endfor %}
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
+    {% if error_message %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-600">{{ error_message }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+      <div class="space-y-1.5">
+        <label class="block text-xs font-semibold">Billing Unit (Printed Title) *</label>
+        <select name="billing_unit" id="billingUnitSelect" required class="w-full h-9 text-xs font-medium">
+          {% for u in accessible_units %}
+            <option value="{{ u.pk }}" data-title="{{ u.billing_title }}" data-logo-url="{{ u|effective_unit_logo:hospital_logo }}" {% if selected_unit and selected_unit.pk == u.pk %}selected{% endif %}>
+              {{ u.billing_title }} ({{ u.invoice_prefix }}-)
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <label class="block text-xs font-semibold">Patient (UHID / Name / Phone) *</label>
+          {% if request.user|has_feature:'patients.manage' %}
+            <button type="button" id="invQuickNewPatientBtn" class="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer">+ New Patient</button>
+          {% endif %}
+        </div>
+        {% if selected_patient %}
+          {% include "components/_combobox.html" with field_name="patient" endpoint="/patients/api/search/" initial_value=selected_patient.pk initial_label=selected_patient placeholder="Search patient..." required=True %}
+        {% else %}
+          {% include "components/_combobox.html" with field_name="patient" endpoint="/patients/api/search/" placeholder="Search patient UHID, name or phone..." required=True %}
+        {% endif %}
+      </div>
+
+      <div class="space-y-1.5">
+        <label class="block text-xs font-semibold">Consulting Doctor (Optional)</label>
+        <select name="doctor" id="invoiceDoctorSelect" class="w-full h-9 text-xs font-medium">
+          <option value="">-- Select Doctor --</option>
+          {% for d in doctors %}
+            <option value="{{ d.pk }}" {% if selected_doctor_id and selected_doctor_id == d.pk %}selected{% endif %}>{{ d.display_name }} ({{ d.get_role_display }})</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    {% with active_logo=selected_unit|effective_unit_logo:hospital_logo %}
+    <div class="rounded-lg bg-[#28375C] text-white px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <img id="activeUnitLogo" src="{{ active_logo }}" alt="Billing Unit Logo" class="{% if not active_logo %}hidden {% endif %}w-8 h-8 rounded-md object-contain bg-white p-0.5 shrink-0">
+        <div class="min-w-0">
+          <span class="uppercase tracking-wider text-white/70 text-[10px]">Active Invoice Header:</span>
+          <strong id="activeTitleText" class="text-xs sm:text-sm ml-1.5">{{ selected_unit.billing_title|default:"Select Billing Unit" }}</strong>
+        </div>
+      </div>
+      <span class="text-white/80 text-[11px] hidden sm:inline shrink-0">Scoped strictly to this department</span>
+    </div>
+    {% endwith %}
+
+    <!-- Line Items -->
+    <div class="border border-border rounded-xl overflow-hidden">
+      <div class="py-2 px-3.5 bg-muted/20 border-b border-border flex items-center justify-between">
+        <span class="text-xs font-bold">Billable Services &amp; Procedures</span>
+        <span class="text-[11px] text-muted-foreground hidden sm:inline">Search catalog service or enter custom item</span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-[#28375C] text-white">
+            <tr>
+              <th class="py-2 px-2.5 w-56">Catalog Service</th>
+              <th class="py-2 px-2.5">Description *</th>
+              <th class="py-2 px-2.5 w-16">Qty</th>
+              <th class="py-2 px-2.5 w-24">Price (₹)</th>
+              <th class="py-2 px-2.5 w-16">Tax %</th>
+              <th class="py-2 px-2.5 w-24 text-right">Total</th>
+              <th class="py-2 px-2 w-8"></th>
+            </tr>
+          </thead>
+          <tbody id="invoiceLinesBody" class="divide-y divide-border">
+            {% for po in prefill_orders %}
+            <tr class="inv-row">
+              <td class="p-1.5 min-w-[220px]">
+                <select name="item_service_id" class="srv-select w-full h-8 rounded border border-input bg-background px-2 text-xs">
+                  {% if po.service_item_id %}
+                    <option value="{{ po.service_item_id }}" selected>{{ po.service_item.name }}</option>
+                  {% else %}
+                    <option value="" selected>-- Custom / Select --</option>
+                  {% endif %}
+                </select>
+              </td>
+              <td class="p-1.5"><input type="text" name="item_description" value="{{ po.description }}" required class="w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+              <td class="p-1.5"><input type="number" name="item_quantity" value="{{ po.quantity }}" min="1" class="qty-input w-full h-8 rounded border border-input bg-background px-2 text-xs text-center" /></td>
+              <td class="p-1.5"><input type="number" name="item_price" value="{{ po.unit_price }}" step="0.01" min="0" class="price-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+              <td class="p-1.5"><input type="number" name="item_tax" value="{{ po.tax_percent }}" step="0.01" min="0" class="tax-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+              <td class="p-1.5 text-right font-mono font-bold line-total">₹{{ po.estimated_total }}</td>
+              <td class="p-1.5 text-center"><button type="button" data-remove-row class="text-rose-600 font-bold cursor-pointer">✕</button></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="px-2.5 py-2 bg-muted/15 border-t border-border flex items-center justify-between gap-2">
+        <button type="button" id="addLineBtn" class="inline-flex items-center gap-1 rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3.5 cursor-pointer shadow-sm">+ Add Row</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+      {% if can_generate_invoice %}
+      <div class="p-3.5 rounded-lg border border-border bg-muted/20 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="font-bold">Payment Received Now</div>
+          <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer">
+            <input type="checkbox" id="collectFullNowToggle" {% if not error_message %}checked{% endif %} class="w-3.5 h-3.5 rounded text-emerald-600" />
+            <span>Collect Full Amount</span>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block font-semibold mb-1">Type</label>
+            <select name="initial_payment_type" data-no-search class="w-full h-8 px-2 rounded border border-input bg-background text-xs">
+              <option value="PAYMENT">Full / Regular Payment</option>
+              <option value="ADVANCE">Advance / Installment</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Mode</label>
+            <select name="initial_payment_mode" data-no-search class="w-full h-8 px-2 rounded border border-input bg-background text-xs">
+              {% for val, lbl in payment_modes %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <div class="flex items-center justify-between gap-1 mb-1">
+              <label class="font-semibold">Amount Received (₹)</label>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" id="fillFullPayBtn" class="text-[11px] font-semibold text-emerald-600 hover:underline cursor-pointer">Fill Full</button>
+                <span class="text-muted-foreground">•</span>
+                <button type="button" id="creditZeroPayBtn" class="text-[11px] font-semibold text-amber-600 hover:underline cursor-pointer" title="Mark invoice as unpaid / due">Credit (₹0)</button>
+              </div>
+            </div>
+            <input type="number" step="0.01" min="0" name="initial_payment_amount" id="initialPayAmtInput" placeholder="0.00" class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs font-mono" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">UTR / Card Ref</label>
+            <input type="text" name="initial_payment_ref" placeholder="Optional..." class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div class="p-3.5 rounded-lg border border-amber-500/30 bg-amber-500/10 flex flex-col justify-center space-y-1.5">
+        <div class="font-bold text-amber-800 dark:text-amber-300">Send to Billing Counter</div>
+        <p class="text-muted-foreground">Add the procedures/services above and click <strong>Send to Billing Counter</strong>. The billing desk will finalize the invoice and collect payment.</p>
+      </div>
+      {% endif %}
+
+      <div class="p-3.5 rounded-lg border border-border bg-muted/20 space-y-2.5">
+        {% if can_generate_invoice %}
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block font-semibold mb-1">Discount (₹)</label>
+            <input type="number" step="0.01" min="0" name="discount_amount" id="discountInput" value="0" class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Discount Reason</label>
+            <input type="text" name="discount_reason" placeholder="Optional..." class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
+          </div>
+        </div>
+        {% endif %}
+        <div class="{% if can_generate_invoice %}border-t border-border pt-2 {% endif %}space-y-1">
+          <div class="flex justify-between"><span>Subtotal:</span><span class="font-mono" id="subDisplay">₹0.00</span></div>
+          <div class="flex justify-between"><span>Tax:</span><span class="font-mono" id="taxDisplay">₹0.00</span></div>
+          {% if can_generate_invoice %}
+          <div class="flex justify-between"><span>Discount:</span><span class="font-mono text-rose-600" id="discDisplay">-₹0.00</span></div>
+          {% endif %}
+          <div class="flex justify-between text-sm font-extrabold border-t border-border pt-1.5"><span>Net Payable:</span><span class="font-mono text-primary" id="netDisplay">₹0.00</span></div>
+          {% if can_generate_invoice %}
+          <div class="flex justify-between font-semibold text-emerald-600"><span>Receiving Now (Credit):</span><span class="font-mono" id="payPreviewDisplay">₹0.00</span></div>
+          <div class="flex justify-between font-bold text-rose-600"><span>Balance Due After Save:</span><span class="font-mono" id="duePreviewDisplay">₹0.00</span></div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+    <div>
+      {% if not prefill_orders %}
+      <button type="submit" onclick="var s=this.form.querySelector('#submitActionFlag');if(s)s.value='send_to_billing';var p=this.form.querySelector('#saveAndPrintFlag');if(p)p.value='0';" class="h-9 px-4 rounded-md border border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 text-xs font-semibold cursor-pointer shadow-sm">
+        Send to Billing Counter →
+      </button>
+      {% endif %}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      {% if is_modal_popup %}
+        <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+      {% else %}
+        <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+      {% endif %}
+      {% if can_generate_invoice %}
+        <button type="submit" onclick="var s=this.form.querySelector('#submitActionFlag');if(s)s.value='create_invoice';var p=this.form.querySelector('#saveAndPrintFlag');if(p)p.value='0';" class="h-9 px-4 rounded-md border border-primary/40 text-primary hover:bg-primary/10 text-xs font-semibold cursor-pointer">Generate &amp; Save Invoice</button>
+        <button type="submit" onclick="var s=this.form.querySelector('#submitActionFlag');if(s)s.value='create_invoice';var p=this.form.querySelector('#saveAndPrintFlag');if(p)p.value='1';" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Save &amp; Print Receipt</button>
+      {% endif %}
+    </div>
+  </div>
+</form>
+
+<script type="application/json" id="unitDoctorsData">{{ unit_doctors_json|safe }}</script>
+<script data-modal-script>
+(async function () {
+  const root = document.getElementById('globalFormModalDialog') || document;
+  if (window.bindUnitDoctorAutoSelect) {
+    window.bindUnitDoctorAutoSelect(root, {
+      unitSelector: '#billingUnitSelect',
+      doctorSelector: '#invoiceDoctorSelect',
+      dataSelector: '#unitDoctorsData',
+    });
+  }
+  const unitSelect = root.querySelector('#billingUnitSelect');
+  const activeTitleText = root.querySelector('#activeTitleText');
+  const activeUnitLogo = root.querySelector('#activeUnitLogo');
+  const tbody = root.querySelector('#invoiceLinesBody');
+  const discountInput = root.querySelector('#discountInput');
+  const addLineBtn = root.querySelector('#addLineBtn');
+  let unitServices = [];
+
+  async function fetchUnitServices() {
+    if (!unitSelect) return;
+    const unitId = unitSelect.value;
+    const opt = unitSelect.options[unitSelect.selectedIndex];
+    if (opt && opt.dataset.title && activeTitleText) activeTitleText.textContent = opt.dataset.title;
+    if (opt && activeUnitLogo) {
+      const logoUrl = opt.dataset.logoUrl || '';
+      if (logoUrl) {
+        activeUnitLogo.src = logoUrl;
+        activeUnitLogo.classList.remove('hidden');
+      } else {
+        activeUnitLogo.src = '';
+        activeUnitLogo.classList.add('hidden');
+      }
+    }
+    const res = await fetch(`/billing/api/services/?unit=${encodeURIComponent(unitId)}`);
+    const data = await res.json();
+    unitServices = data.services || [];
+    root.querySelectorAll('.srv-select').forEach(sel => populateServiceOptions(sel, sel.value));
+  }
+
+  function populateServiceOptions(sel, keepVal) {
+    sel.innerHTML = '<option value="">-- Custom / Select --</option>';
+    unitServices.forEach(s => {
+      const o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = `${s.name} (₹${s.price})`;
+      o.dataset.name = s.name;
+      o.dataset.price = s.price;
+      o.dataset.tax = s.tax;
+      o.dataset.search = s.code || '';
+      if (String(s.id) === String(keepVal)) o.selected = true;
+      sel.appendChild(o);
+    });
+    if (window.SearchableSelect) {
+      if (!sel._searchableInstance) window.SearchableSelect.upgrade(sel);
+      window.SearchableSelect.refresh(sel);
+    }
+  }
+
+  function bindRowEvents(tr) {
+    const sel = tr.querySelector('.srv-select');
+    const desc = tr.querySelector('input[name="item_description"]');
+    const price = tr.querySelector('.price-input');
+    const tax = tr.querySelector('.tax-input');
+    const rmBtn = tr.querySelector('[data-remove-row]');
+    if (sel) {
+      sel.addEventListener('change', () => {
+        const opt = sel.options[sel.selectedIndex];
+        if (opt && opt.dataset.name) {
+          desc.value = opt.dataset.name;
+          price.value = opt.dataset.price || '0';
+          tax.value = opt.dataset.tax || '0';
+          recalc();
+        }
+      });
+    }
+    if (rmBtn) {
+      rmBtn.addEventListener('click', () => {
+        if (tbody.querySelectorAll('.inv-row').length > 1) {
+          tr.remove();
+          recalc();
+        }
+      });
+    }
+    tr.querySelectorAll('.qty-input, .price-input, .tax-input').forEach(inp => inp.addEventListener('input', recalc));
+  }
+
+  function addInvoiceRow() {
+    const tr = document.createElement('tr');
+    tr.className = 'inv-row';
+    tr.innerHTML = `
+      <td class="p-1.5 min-w-[220px]"><select name="item_service_id" class="srv-select w-full h-8 rounded border border-input bg-background px-2 text-xs"></select></td>
+      <td class="p-1.5"><input type="text" name="item_description" required placeholder="Procedure description..." class="w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+      <td class="p-1.5"><input type="number" name="item_quantity" value="1" min="1" class="qty-input w-full h-8 rounded border border-input bg-background px-2 text-xs text-center" /></td>
+      <td class="p-1.5"><input type="number" name="item_price" value="0" step="0.01" min="0" class="price-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+      <td class="p-1.5"><input type="number" name="item_tax" value="0" step="0.01" min="0" class="tax-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+      <td class="p-1.5 text-right font-mono font-bold line-total">₹0.00</td>
+      <td class="p-1.5 text-center"><button type="button" data-remove-row class="text-rose-600 font-bold cursor-pointer">✕</button></td>
+    `;
+    tbody.appendChild(tr);
+    populateServiceOptions(tr.querySelector('.srv-select'));
+    bindRowEvents(tr);
+  }
+
+  function recalc() {
+    let sub = 0, taxTot = 0;
+    tbody.querySelectorAll('.inv-row').forEach(tr => {
+      const qty = parseFloat(tr.querySelector('.qty-input').value || '1');
+      const pr = parseFloat(tr.querySelector('.price-input').value || '0');
+      const tx = parseFloat(tr.querySelector('.tax-input').value || '0');
+      const base = qty * pr;
+      const lineTax = base * tx / 100;
+      sub += base;
+      taxTot += lineTax;
+      tr.querySelector('.line-total').textContent = '₹' + (base + lineTax).toFixed(2);
+    });
+    const disc = Math.min(parseFloat((discountInput && discountInput.value) || '0'), sub + taxTot);
+    const net = Math.max(0, sub + taxTot - disc);
+    const subEl = root.querySelector('#subDisplay');
+    const taxEl = root.querySelector('#taxDisplay');
+    const discEl = root.querySelector('#discDisplay');
+    const netEl = root.querySelector('#netDisplay');
+    if (subEl) subEl.textContent = '₹' + sub.toFixed(2);
+    if (taxEl) taxEl.textContent = '₹' + taxTot.toFixed(2);
+    if (discEl) discEl.textContent = '-₹' + disc.toFixed(2);
+    if (netEl) netEl.textContent = '₹' + net.toFixed(2);
+    root.dataset.currentNet = net.toFixed(2);
+    if (collectFullToggle && collectFullToggle.checked && initialPayInput) {
+      initialPayInput.value = net.toFixed(2);
+    }
+    updatePaymentPreview(net);
+  }
+
+  const collectFullToggle = root.querySelector('#collectFullNowToggle');
+  const fillFullPayBtn = root.querySelector('#fillFullPayBtn');
+  const creditZeroPayBtn = root.querySelector('#creditZeroPayBtn');
+  const initialPayInput = root.querySelector('#initialPayAmtInput');
+
+  function updatePaymentPreview(netOverride) {
+    const netVal = typeof netOverride === 'number' ? netOverride : parseFloat(root.dataset.currentNet || '0');
+    let recv = parseFloat((initialPayInput && initialPayInput.value) || '0');
+    if (isNaN(recv) || recv < 0) recv = 0;
+    const dueAfter = Math.max(0, netVal - recv);
+    const payPrev = root.querySelector('#payPreviewDisplay');
+    const duePrev = root.querySelector('#duePreviewDisplay');
+    if (payPrev) payPrev.textContent = '₹' + recv.toFixed(2);
+    if (duePrev) {
+      duePrev.textContent = '₹' + dueAfter.toFixed(2);
+      duePrev.className = 'font-mono ' + (dueAfter > 0 ? 'text-rose-600' : 'text-emerald-600');
+    }
+  }
+
+  if (collectFullToggle && initialPayInput) {
+    collectFullToggle.addEventListener('change', () => {
+      if (collectFullToggle.checked) {
+        initialPayInput.value = root.dataset.currentNet || '0.00';
+      }
+      updatePaymentPreview();
+    });
+  }
+
+  if (initialPayInput) {
+    initialPayInput.addEventListener('input', () => {
+      if (collectFullToggle) collectFullToggle.checked = false;
+      updatePaymentPreview();
+    });
+  }
+
+  if (fillFullPayBtn && initialPayInput) {
+    fillFullPayBtn.addEventListener('click', () => {
+      if (collectFullToggle) collectFullToggle.checked = true;
+      initialPayInput.value = root.dataset.currentNet || '0.00';
+      updatePaymentPreview();
+      initialPayInput.focus();
+    });
+  }
+
+  if (creditZeroPayBtn && initialPayInput) {
+    creditZeroPayBtn.addEventListener('click', () => {
+      if (collectFullToggle) collectFullToggle.checked = false;
+      initialPayInput.value = '0.00';
+      updatePaymentPreview();
+    });
+  }
+
+  const invQuickNewBtn = root.querySelector('#invQuickNewPatientBtn');
+  if (invQuickNewBtn) {
+    invQuickNewBtn.addEventListener('click', () => {
+      if (!window.FormModal || !window.FormModal.openNested) return;
+      const patHidden = root.querySelector('[data-combobox-value][name="patient"]');
+      const patBox = patHidden ? patHidden.closest('[data-combobox]') : null;
+      const patInput = patBox ? patBox.querySelector('[data-combobox-input]') : null;
+      let url = "{% url 'patients:patient_create' %}?inline=1";
+      const typed = patInput ? patInput.value.trim() : '';
+      if (typed && !patHidden?.value) {
+        const parts = typed.split(/\s+/);
+        const phonePart = parts.find((t) => /^\+?[\d\-()]{6,}$/.test(t));
+        const nameParts = parts.filter((t) => t !== phonePart);
+        if (phonePart) url += `&phone=${encodeURIComponent(phonePart)}`;
+        if (nameParts.length) url += `&name=${encodeURIComponent(nameParts.join(' '))}`;
+        if (!phonePart && !nameParts.length && /^[\d\s+\-()]{3,}$/.test(typed)) {
+          url += `&phone=${encodeURIComponent(typed)}`;
+        }
+      }
+      window.FormModal.openNested(url, {
+        size: 'md',
+        onSuccess: (data) => {
+          if (data && data.patient && patHidden && patInput) {
+            patHidden.value = String(data.patient.id);
+            patInput.value = data.patient.label || data.patient.option_label || data.patient.name;
+          }
+        },
+      });
+    });
+  }
+
+  if (addLineBtn) addLineBtn.addEventListener('click', addInvoiceRow);
+  if (discountInput) discountInput.addEventListener('input', recalc);
+  if (unitSelect) unitSelect.addEventListener('change', fetchUnitServices);
+
+  await fetchUnitServices();
+  if (tbody.querySelectorAll('.inv-row').length === 0) {
+    addInvoiceRow();
+  } else {
+    tbody.querySelectorAll('.inv-row').forEach(bindRowEvents);
+  }
+  recalc();
+})();
+</script>

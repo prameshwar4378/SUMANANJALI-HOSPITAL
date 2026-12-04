@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Waiting Token Queue — {{ hospital_name }}{% endblock %}
+{% block page_title %}Live Reception Waiting Queue &amp; Token Board ({{ today|date:"d M Y" }}){% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+    <span class="font-semibold text-foreground">Simple Flow:</span>
+    <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium">1. Add / Arrive Token</span>
+    <span>→</span>
+    <span class="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium">2. Call Next</span>
+    <span>→</span>
+    <span class="px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-medium">3. Doctor Office → Done ✓</span>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{% url 'appointments:appointment_list' %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">All Appointments</a>
+    {% if request.user|has_feature:'appointments.book' %}
+      <a href="{% url 'appointments:quick_walkin' %}?next={{ request.path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 h-9 px-4 shadow-sm">+ Quick Token (Walk-In)</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid grid-cols-1 {% if boards|length > 1 %}xl:grid-cols-2{% endif %} gap-4">
+  {% for board in boards %}
+  <div class="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col">
+    <!-- Department Header Bar -->
+    <div class="px-4 py-3.5 bg-[#28375C] text-white flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-extrabold tracking-wide">{{ board.unit.billing_title }}</h2>
+          <span class="px-2 py-0.5 rounded bg-white/15 font-mono text-[10px] font-bold">Tokens {{ board.unit.token_prefix }}-</span>
+        </div>
+        <div class="text-[11px] text-white/80 mt-0.5">
+          Inside: <strong>{{ board.in_consult|length }}</strong> •
+          Called: <strong>{{ board.called|length }}</strong> •
+          Waiting: <strong>{{ board.waiting|length }}</strong> •
+          Done: <strong>{{ board.completed_count }}</strong>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        {% if request.user|has_feature:'appointments.book' %}
+          <a href="{% url 'appointments:quick_walkin' %}?unit={{ board.unit.pk }}&next={{ request.path|urlencode }}" data-modal-form data-modal-size="lg" class="h-8 inline-flex items-center px-3 rounded-md bg-white/15 hover:bg-white/25 text-white text-xs font-semibold">+ Add Token</a>
+        {% endif %}
+        <form method="post" action="{% url 'appointments:call_next_token' board.unit.pk %}">
+          {% csrf_token %}
+          <button type="submit" {% if not board.next_waiting %}disabled{% endif %} class="h-8 px-3.5 rounded-md {% if board.next_waiting %}bg-emerald-500 hover:bg-emerald-600 text-white cursor-pointer{% else %}bg-white/10 text-white/50 cursor-not-allowed{% endif %} text-xs font-bold shadow-sm">
+            {% if board.next_waiting %}Call Next: {{ board.next_waiting.token_number }} →{% else %}No Token Waiting{% endif %}
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div class="p-4 space-y-4 text-xs flex-1">
+      <!-- 1. NOW INSIDE DOCTOR'S OFFICE -->
+      <div class="space-y-2">
+        <div class="text-[11px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">Inside Doctor's Office ({{ board.in_consult|length }})</div>
+        {% for apt in board.in_consult %}
+          <div class="p-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono font-extrabold text-xs">{{ apt.token_number|default:apt.appointment_no }}</span>
+                <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="font-bold text-foreground hover:text-primary hover:underline">{{ apt.patient.full_name }}</a>
+                <span class="text-[11px] text-muted-foreground">({{ apt.patient.uhid }})</span>
+              </div>
+              <div class="text-[11px] text-muted-foreground mt-0.5">With {{ apt.doctor.display_name }}{% if apt.chief_reason %} • {{ apt.chief_reason }}{% endif %}</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              {% if apt.billing_unit.code == 'DENTAL' and request.user|has_feature:'dental.clinical' and request.user|can_access_unit:'DENTAL' %}
+                <a href="{% url 'dental:consult' apt.pk %}" class="px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Dental EMR</a>
+              {% elif apt.billing_unit.code == 'EYE' and request.user|has_feature:'eye.exam' and request.user|can_access_unit:'EYE' %}
+                <a href="{% url 'ophthalmology:exam' apt.pk %}" class="px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Eye Exam</a>
+              {% endif %}
+              <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="COMPLETE">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] cursor-pointer">Done ✓</button>
+              </form>
+            </div>
+          </div>
+        {% empty %}
+          <div class="p-2.5 rounded-lg border border-dashed border-border text-muted-foreground text-[11px]">Doctor office is currently free. Call the next token below.</div>
+        {% endfor %}
+      </div>
+
+      <!-- 2. NOW CALLING AT DOOR -->
+      {% if board.called %}
+      <div class="space-y-2">
+        <div class="text-[11px] font-bold uppercase tracking-wide text-amber-600">Now Calling — Proceed to Doctor Office ({{ board.called|length }})</div>
+        {% for apt in board.called %}
+          <div class="p-3 rounded-xl border-2 border-amber-500/50 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded bg-amber-600 text-white font-mono font-extrabold text-sm">{{ apt.token_number|default:"NEXT" }}</span>
+                <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="font-bold text-foreground hover:underline">{{ apt.patient.full_name }}</a>
+                {% if apt.live_wait_minutes is not None %}<span class="font-mono text-[11px] text-amber-700 dark:text-amber-300">Waited {{ apt.live_wait_minutes }}m</span>{% endif %}
+              </div>
+              <div class="text-[11px] text-muted-foreground mt-0.5">{{ apt.patient.phone }} • {{ apt.doctor.display_name }}</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="IN_CONSULT">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="px-2.5 py-1 rounded bg-primary text-primary-foreground font-semibold text-[11px] cursor-pointer">Enter Office →</button>
+              </form>
+              {% if apt.billing_unit.code == 'DENTAL' and request.user|has_feature:'dental.clinical' and request.user|can_access_unit:'DENTAL' %}
+                <a href="{% url 'dental:consult' apt.pk %}" class="px-2 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">EMR</a>
+              {% elif apt.billing_unit.code == 'EYE' and request.user|has_feature:'eye.exam' and request.user|can_access_unit:'EYE' %}
+                <a href="{% url 'ophthalmology:exam' apt.pk %}" class="px-2 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Eye Exam</a>
+              {% endif %}
+              <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="NO_SHOW">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="px-2 py-1 rounded border border-rose-500/40 text-rose-600 font-semibold text-[11px] cursor-pointer">Skip</button>
+              </form>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <!-- 3. WAITING LIST (IN TOKEN ORDER) -->
+      <div class="space-y-2">
+        <div class="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Waiting Queue in Token Order ({{ board.waiting|length }})</div>
+        <div class="border border-border rounded-xl overflow-hidden divide-y divide-border">
+          {% for apt in board.waiting %}
+            <div class="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-muted/40">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[10px] font-mono text-muted-foreground">#{{ forloop.counter }}</span>
+                  <span class="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono font-bold">{{ apt.token_number|default:apt.appointment_no }}</span>
+                  <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="font-semibold text-foreground hover:text-primary hover:underline truncate">{{ apt.patient.full_name }}</a>
+                  {% if apt.status == 'OPTOMETRY' %}
+                    <span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-sky-500/15 text-sky-700 dark:text-sky-300">Optometry</span>
+                  {% endif %}
+                  {% for al in apt.patient.active_allergies %}
+                    <span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-rose-600 text-white">{{ al.allergen_name }}</span>
+                  {% endfor %}
+                </div>
+                <div class="text-[10px] text-muted-foreground mt-0.5">
+                  {{ apt.patient.uhid }} • {{ apt.patient.phone }}{% if apt.live_wait_minutes is not None %} • Waiting <strong>{{ apt.live_wait_minutes }}m</strong>{% endif %}{% if apt.chief_reason %} • {{ apt.chief_reason }}{% endif %}
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 whitespace-nowrap">
+                {% if apt.billing_unit.code == 'EYE' and apt.status == 'CHECKED_IN' and request.user|has_feature:'eye.optometry' %}
+                  <a href="{% url 'ophthalmology:optometry' apt.pk %}" class="px-2 py-1 rounded border border-sky-500/40 text-sky-600 font-semibold text-[11px]">Optometry</a>
+                {% endif %}
+                <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="CALL">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <button type="submit" class="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px] cursor-pointer">Call Number</button>
+                </form>
+                <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="IN_CONSULT">
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <button type="submit" class="px-2 py-1 rounded border border-input bg-background hover:bg-muted font-semibold text-[11px] cursor-pointer">Send Inside</button>
+                </form>
+              </div>
+            </div>
+          {% empty %}
+            <div class="px-3 py-4 text-center text-muted-foreground text-[11px]">No patients currently waiting in this queue.</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- 4. SCHEDULED / NOT YET ARRIVED TODAY -->
+      {% if board.arriving %}
+      <div class="space-y-1.5 pt-1">
+        <div class="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Scheduled Today — Not Arrived Yet ({{ board.arriving|length }})</div>
+        <div class="border border-border rounded-xl overflow-hidden divide-y divide-border bg-muted/10">
+          {% for apt in board.arriving %}
+            <div class="px-3 py-2 flex items-center justify-between gap-2">
+              <div class="text-[11px]">
+                <span class="font-mono font-semibold">{{ apt.slot_time|time:"h:i A"|default:"Slot" }}</span> •
+                <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="font-semibold text-primary hover:underline">{{ apt.patient.full_name }}</a>
+                <span class="text-muted-foreground">({{ apt.patient.phone }})</span>
+              </div>
+              <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="CHECK_IN">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="px-2.5 py-1 rounded bg-primary text-primary-foreground font-semibold text-[11px] cursor-pointer">Arrived • Issue Token</button>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Refresh queue softly every 30s ONLY when no modal is open
+setInterval(() => {
+  const modal = document.getElementById('globalFormModal');
+  const modalOpen = modal && !modal.classList.contains('hidden');
+  if (!modalOpen && !document.hidden) window.location.reload();
+}, 30000);
+</script>
+{% endblock %}

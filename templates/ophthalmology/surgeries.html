@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Eye Surgery & OT Register — {{ hospital_name }}{% endblock %}
+{% block page_title %}Eye Hospital — Surgery & OT Register{% endblock %}
+
+{% block content %}
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search UHID, patient, procedure, IOL..." class="flex-1 min-w-[200px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <div class="w-48">
+    <select name="status" class="w-full h-9 text-xs">
+      <option value="ALL">All Statuses</option>
+      {% for val, lbl in status_choices %}<option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Apply Filter</button>
+</form>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4">Patient</th>
+          <th class="py-3 px-4">Procedure / Eye</th>
+          <th class="py-3 px-4">IOL Details</th>
+          <th class="py-3 px-4">Scheduled / OT Date</th>
+          <th class="py-3 px-4">Fitness / Consent</th>
+          <th class="py-3 px-4">Status</th>
+          <th class="py-3 px-4 text-right">Update</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for sr in page_obj %}
+        <tr class="hover:bg-muted/50">
+          <td class="py-3 px-4 font-semibold">{{ sr.patient.full_name }}<div class="text-[10px] text-muted-foreground">{{ sr.patient.uhid }}</div></td>
+          <td class="py-3 px-4 font-medium">{{ sr.procedure_name }} ({{ sr.eye_side }})</td>
+          <td class="py-3 px-4 text-[11px]">{{ sr.iol_brand_model|default:"—" }} {% if sr.iol_power %}<span class="font-mono">({{ sr.iol_power }})</span>{% endif %}</td>
+          <td class="py-3 px-4">{{ sr.surgery_date|default:sr.scheduled_date|date:"d M Y"|default:"—" }}</td>
+          <td class="py-3 px-4">Fitness: {{ sr.pre_op_fitness_cleared|yesno:"Yes,No" }} • Consent: {{ sr.consent_signed|yesno:"Yes,No" }}</td>
+          <td class="py-3 px-4"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ sr.status|status_badge_classes }}">{{ sr.get_status_display }}</span></td>
+          <td class="py-3 px-4 text-right">
+            {% if request.user|has_feature:'eye.surgery' or request.user|has_feature:'eye.exam' %}
+            <form method="post" action="{% url 'ophthalmology:surgery_update' sr.pk %}" class="inline-flex items-center gap-1.5">
+              {% csrf_token %}
+              <select name="status" data-no-search class="h-7 px-2 rounded border border-input bg-background text-xs">
+                {% for val, lbl in status_choices %}<option value="{{ val }}" {% if sr.status == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+              </select>
+              <button type="submit" class="h-7 px-2.5 rounded bg-primary text-primary-foreground font-semibold text-[11px] cursor-pointer">Save</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="py-8 text-center text-muted-foreground">No eye surgeries recorded.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+{% endblock %}

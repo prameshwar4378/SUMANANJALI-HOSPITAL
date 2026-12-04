@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Invoices & Collections — {{ hospital_name }}{% endblock %}
+{% block page_title %}Invoices & Separate Billing Titles{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">Separate-title invoices issued for Dental Hospital & Eye Hospital.</p>
+  <div class="flex items-center gap-2">
+    <a href="{% url 'billing:pending_orders' %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">Pending Doctor Orders</a>
+    {% if request.user|has_feature:'billing.create_invoice' %}
+      <a href="{% url 'billing:invoice_create' %}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">+ New Invoice</a>
+    {% endif %}
+  </div>
+</div>
+
+<form method="get" class="bg-card p-3.5 sm:p-4 rounded-xl border border-border shadow-sm space-y-3">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+    <div class="relative flex items-center sm:col-span-2">
+      <input type="text" name="q" value="{{ q }}" placeholder="Search invoice no (DEN- / EYE-), UHID, patient, phone..." class="w-full pl-3 pr-3 h-9 text-xs rounded-md border border-input bg-background shadow-sm" />
+    </div>
+    <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+      <select name="unit" class="w-full h-9 bg-transparent text-xs font-medium">
+        <option value="ALL">All Billing Titles</option>
+        {% for u in accessible_units %}
+          <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.billing_title }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+      <select name="status" class="w-full h-9 bg-transparent text-xs font-medium">
+        <option value="ALL">All Statuses</option>
+        {% for val, lbl in status_choices %}
+          <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ lbl }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <input type="date" name="date" value="{{ date_filter }}" class="h-9 px-3 text-xs rounded-md border border-input bg-background shadow-sm" />
+  </div>
+  <div class="flex justify-end gap-2 pt-2 border-t border-border text-xs">
+    <a href="{% url 'billing:invoice_list' %}" class="inline-flex items-center h-8 px-2.5 text-rose-600">Reset Filters</a>
+    <button type="submit" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground h-8 px-3.5 cursor-pointer">Apply Filter</button>
+  </div>
+</form>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 sm:px-6 bg-muted/20 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5">
+      <span class="text-sm font-semibold">Invoice Register</span>
+      <span class="inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground bg-background">{{ page_obj.paginator.count }} invoices</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <form method="get" class="flex items-center gap-1.5 text-xs">
+        {% for k, v in request.GET.items %}{% if k != 'page_size' and k != 'page' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+        <label class="text-xs text-muted-foreground">Page Size:</label>
+        <select name="page_size" onchange="this.form.submit()" class="h-8 bg-background border border-input rounded-md px-2 text-xs">
+          <option value="10" {% if page_size == 10 %}selected{% endif %}>10</option>
+          <option value="25" {% if page_size == 25 %}selected{% endif %}>25</option>
+          <option value="50" {% if page_size == 50 %}selected{% endif %}>50</option>
+        </select>
+      </form>
+      <button type="button" id="invColsBtn" onclick="openModal('invColsModal')" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-accent h-8 px-2.5 cursor-pointer">Columns</button>
+    </div>
+  </div>
+
+  <div class="relative w-full overflow-x-auto">
+    <table id="invTable" class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="h-10 py-3 px-3 font-semibold col-invno">Invoice No</th>
+          <th class="h-10 py-3 px-3 font-semibold col-title">Billing Title</th>
+          <th class="h-10 py-3 px-3 font-semibold col-date">Date</th>
+          <th class="h-10 py-3 px-3 font-semibold col-patient">Patient</th>
+          <th class="h-10 py-3 px-3 font-semibold col-net">Net Total</th>
+          <th class="h-10 py-3 px-3 font-semibold col-paid">Paid</th>
+          <th class="h-10 py-3 px-3 font-semibold col-due">Due</th>
+          <th class="h-10 py-3 px-3 font-semibold col-status">Status</th>
+          <th class="h-10 py-3 px-3 font-semibold text-right col-actions">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for inv in page_obj %}
+        <tr data-row-href="{% url 'billing:invoice_detail' inv.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors">
+          <td class="py-3 px-3 font-mono font-bold col-invno"><a href="{% url 'billing:invoice_detail' inv.pk %}" class="text-primary hover:underline">{{ inv.invoice_number }}</a></td>
+          <td class="py-3 px-3 font-semibold col-title">
+            <div class="flex items-center gap-2">
+              {% with u_logo=inv.billing_unit|effective_unit_logo:hospital_logo %}
+                {% if u_logo %}
+                  <img src="{{ u_logo }}" alt="{{ inv.billing_unit.billing_title }}" class="w-5 h-5 rounded object-contain bg-white border border-border p-0.5 shrink-0">
+                {% endif %}
+              {% endwith %}
+              <span>{{ inv.billing_unit.billing_title }}</span>
+            </div>
+          </td>
+          <td class="py-3 px-3 col-date">{{ inv.invoice_date|date:"d M Y" }}</td>
+          <td class="py-3 px-3 col-patient">
+            <a href="{% url 'patients:patient_detail' inv.patient.pk %}" class="font-semibold hover:underline">{{ inv.patient.full_name }}</a>
+            <div class="text-[10px] text-muted-foreground">{{ inv.patient.uhid }}</div>
+          </td>
+          <td class="py-3 px-3 font-mono font-semibold col-net">₹{{ inv.net_total }}</td>
+          <td class="py-3 px-3 font-mono text-emerald-600 col-paid">₹{{ inv.paid_amount }}</td>
+          <td class="py-3 px-3 font-mono text-rose-600 col-due">₹{{ inv.due_amount }}</td>
+          <td class="py-3 px-3 col-status"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ inv.status|status_badge_classes }}">{{ inv.get_status_display }}</span></td>
+          <td class="py-3 px-3 text-right whitespace-nowrap space-x-2 col-actions">
+            <a href="{% url 'billing:invoice_detail' inv.pk %}" class="font-semibold text-primary hover:underline">Manage / Pay</a>
+            <a href="{% url 'billing:invoice_print' inv.pk %}" target="_blank" class="font-semibold text-foreground hover:underline">Print</a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" class="py-8 text-center text-muted-foreground">No invoices found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+
+{% include "components/_column_modal.html" with modal_id="invColsModal" table_id="invTable" %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  initTableColumnManager({
+    tableId: 'invTable',
+    storageKey: 'hms_cols_invoices',
+    modalId: 'invColsModal',
+    countLabelId: 'invColsBtn',
+    columns: [
+      { id: 'invno', label: 'Invoice No', required: true },
+      { id: 'title', label: 'Billing Title', required: true },
+      { id: 'date', label: 'Date' },
+      { id: 'patient', label: 'Patient', required: true },
+      { id: 'net', label: 'Net Total' },
+      { id: 'paid', label: 'Paid' },
+      { id: 'due', label: 'Due' },
+      { id: 'status', label: 'Status' },
+      { id: 'actions', label: 'Actions', required: true }
+    ]
+  });
+});
+</script>
+{% endblock %}

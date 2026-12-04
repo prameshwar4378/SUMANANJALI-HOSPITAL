@@ -1,0 +1,79 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">⚙</span>
+    <span>Configure Billing Title: {{ unit.name }}</span>
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% url 'core:billing_unit_edit' unit.pk %}" enctype="multipart/form-data" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
+    {% if form.non_field_errors %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600">{{ form.non_field_errors|join:", " }}</div>
+    {% endif %}
+
+    {% with active_logo=unit|effective_unit_logo:hospital_logo %}
+    <div class="rounded-xl border border-border bg-muted/20 p-3.5 flex items-center gap-3.5">
+      <div class="w-12 h-12 rounded-xl border border-border bg-white p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-sm">
+        {% if active_logo %}
+          <img id="unitLogoPreviewImg" src="{{ active_logo }}" alt="{{ unit.billing_title }}" class="w-full h-full object-contain">
+          <span id="unitLogoPreviewFallback" class="hidden w-full h-full rounded-lg bg-[#28375C] text-white items-center justify-center font-extrabold text-xs">{{ unit.token_prefix }}</span>
+        {% else %}
+          <img id="unitLogoPreviewImg" src="" alt="{{ unit.billing_title }}" class="hidden w-full h-full object-contain">
+          <span id="unitLogoPreviewFallback" class="w-full h-full rounded-lg bg-[#28375C] text-white inline-flex items-center justify-center font-extrabold text-xs">{{ unit.token_prefix }}</span>
+        {% endif %}
+      </div>
+      <div class="min-w-0 text-xs">
+        <div class="font-bold text-foreground truncate">{{ unit.billing_title }}</div>
+        <div class="text-[11px] text-muted-foreground">
+          {% if unit.logo %}
+            Using unit-specific logo override.
+          {% elif hospital_logo %}
+            Inheriting Hospital Software Logo from Developer Panel automatically unless overridden below.
+          {% else %}
+            No logo uploaded yet. Upload a unit logo or set the global logo in Hospital Branding.
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endwith %}
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      {% for field in form %}
+        <div class="{% if field.name == 'address' or field.name == 'footer_notes' %}sm:col-span-2{% endif %}">
+          {% include "components/_form_field.html" with field=field %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4 cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4">Cancel</a>
+    {% endif %}
+    <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 cursor-pointer shadow-sm">Save Billing Title</button>
+  </div>
+</form>
+
+<script data-modal-script>
+(function () {
+  const input = document.querySelector('input[name="logo"]');
+  const img = document.getElementById('unitLogoPreviewImg');
+  const fallback = document.getElementById('unitLogoPreviewFallback');
+  if (!input || !img) return;
+  input.addEventListener('change', function () {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    img.src = URL.createObjectURL(file);
+    img.classList.remove('hidden');
+    if (fallback) fallback.classList.add('hidden');
+  });
+})();
+</script>

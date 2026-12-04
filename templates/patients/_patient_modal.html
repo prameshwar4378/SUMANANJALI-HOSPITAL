@@ -1,0 +1,292 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+      <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">+</span>
+      <span>{% if is_create %}{% if is_inline %}Quick New Patient Registration{% else %}New Patient Registration (UHID){% endif %}{% else %}Edit / Update Patient: {{ patient.uhid }}{% endif %}</span>
+    </h3>
+    {% if is_create %}
+      <p class="text-[11px] text-muted-foreground mt-0.5">
+        {% if is_inline %}Register patient here — popup closes automatically and fills into the form behind.{% else %}Enter basic name, phone &amp; age/gender to register fast. Optional details are below.{% endif %}
+      </p>
+    {% endif %}
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% if is_create %}{% url 'patients:patient_create' %}{% if is_inline %}?inline=1{% endif %}{% else %}{% url 'patients:patient_edit' patient.pk %}{% endif %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  {% if is_inline %}<input type="hidden" name="inline" value="1">{% endif %}
+  {% if not is_create and next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
+    {% if form.non_field_errors %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600">{{ form.non_field_errors|join:", " }}</div>
+    {% endif %}
+
+    <!-- Essential Registration Info -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      <div class="sm:col-span-2">{% include "components/_form_field.html" with field=form.full_name %}</div>
+      <div>{% include "components/_form_field.html" with field=form.gender %}</div>
+      <div>
+        {% include "components/_form_field.html" with field=form.phone %}
+        <p class="text-[11px] text-muted-foreground mt-1">Shared family mobile numbers are allowed — search later by mobile or name.</p>
+      </div>
+      {% if is_create %}
+      <div id="sharedPhoneHint" class="sm:col-span-2 hidden rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 space-y-2 text-xs">
+        <div class="font-bold text-sky-800 dark:text-sky-300">Already Registered With This Mobile (Shared Family Numbers Allowed)</div>
+        <div id="sharedPhoneHintList" class="space-y-1.5"></div>
+      </div>
+      {% endif %}
+      <div>{% include "components/_form_field.html" with field=form.date_of_birth %}</div>
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <label for="{{ form.age_years.id_for_label }}" class="block text-xs font-semibold text-foreground">Age (Years &amp; Months)</label>
+          <span id="dobAgePreview" class="text-[11px] font-semibold text-primary"></span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="flex items-center gap-1.5">
+            {{ form.age_years }}
+            <span class="text-[11px] font-semibold text-muted-foreground shrink-0">yrs</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            {{ form.age_months }}
+            <span class="text-[11px] font-semibold text-muted-foreground shrink-0">mos</span>
+          </div>
+        </div>
+        <p class="text-[11px] text-muted-foreground">Auto-calculated from Date of Birth (read-only).</p>
+        {% if form.age_years.errors %}
+          <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ form.age_years.errors|join:", " }}</p>
+        {% endif %}
+        {% if form.age_months.errors %}
+          <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ form.age_months.errors|join:", " }}</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Optional Contact, Emergency & Family Details -->
+    <details class="rounded-xl border border-border bg-muted/15 p-3.5" {% if not is_create or form.errors %}open{% endif %}>
+      <summary class="text-xs font-bold text-foreground cursor-pointer select-none">
+        Optional Contact, Address, Emergency &amp; Household Details
+      </summary>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-3 pt-3 border-t border-border/60">
+        {% for field in form %}
+          {% if field.name not in 'full_name,gender,phone,date_of_birth,age_years,age_months' %}
+            <div class="{% if field.name == 'address' %}sm:col-span-2{% endif %}">
+              {% include "components/_form_field.html" with field=field %}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </details>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4 cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4">Cancel</a>
+    {% endif %}
+    <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 cursor-pointer shadow-sm">
+      {% if is_create %}{% if is_inline %}Save &amp; Select Patient{% else %}Register &amp; Generate UHID{% endif %}{% else %}Save Changes{% endif %}
+    </button>
+  </div>
+</form>
+
+<script data-modal-script>
+(function () {
+  const nestedShell = document.getElementById('nestedFormModal');
+  const isNestedOpen = nestedShell && !nestedShell.classList.contains('hidden');
+  const root = isNestedOpen
+    ? document.getElementById('nestedFormModalDialog')
+    : (document.getElementById('globalFormModalDialog') || document);
+  if (!root) return;
+
+  const dobInput = root.querySelector('#id_date_of_birth');
+  const yrsInput = root.querySelector('#id_age_years');
+  const mosInput = root.querySelector('#id_age_months');
+  const preview = root.querySelector('#dobAgePreview');
+  const nameInput = root.querySelector('#id_full_name');
+  const phoneInput = root.querySelector('#id_phone');
+
+  if (isNestedOpen && nameInput) {
+    setTimeout(() => {
+      if (nameInput.value.trim() && phoneInput && !phoneInput.value.trim()) {
+        phoneInput.focus();
+      } else {
+        nameInput.focus();
+      }
+    }, 30);
+  }
+
+  const sharedHint = root.querySelector('#sharedPhoneHint');
+  const sharedHintList = root.querySelector('#sharedPhoneHintList');
+  let phoneLookupTimer = null;
+  let lastPhoneQuery = '';
+
+  async function refreshSharedPhoneHint() {
+    if (!phoneInput || !sharedHint || !sharedHintList) return;
+    const raw = phoneInput.value.trim();
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length < 6 && raw.length < 6) {
+      sharedHint.classList.add('hidden');
+      sharedHintList.innerHTML = '';
+      return;
+    }
+    lastPhoneQuery = raw;
+    try {
+      const res = await fetch(`/patients/api/search/?q=${encodeURIComponent(raw)}`, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
+      if (!res.ok || lastPhoneQuery !== raw) return;
+      const data = await res.json();
+      const matches = (data.results || []).filter((item) => {
+        const p1 = (item.phone || '').replace(/\D/g, '');
+        const p2 = (item.alt_phone || '').replace(/\D/g, '');
+        return (
+          item.phone === raw ||
+          item.alt_phone === raw ||
+          (digits.length >= 6 && (p1.includes(digits) || p2.includes(digits)))
+        );
+      });
+      sharedHintList.innerHTML = '';
+      if (!matches.length) {
+        sharedHint.classList.add('hidden');
+        return;
+      }
+      matches.slice(0, 5).forEach((m) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-2 bg-card border border-border rounded-lg p-2';
+        const info = document.createElement('div');
+        info.className = 'min-w-0 truncate';
+        const uhidSpan = document.createElement('span');
+        uhidSpan.className = 'font-mono font-bold';
+        uhidSpan.textContent = m.uhid;
+        info.appendChild(uhidSpan);
+        info.appendChild(document.createTextNode(' — '));
+        const nameStrong = document.createElement('strong');
+        nameStrong.textContent = m.name;
+        info.appendChild(nameStrong);
+        if (m.sublabel) {
+          info.appendChild(document.createTextNode(` (${m.sublabel})`));
+        }
+        row.appendChild(info);
+
+        if (isNestedOpen && window.FormModal && window.FormModal.completeNested) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'px-2.5 py-1 rounded bg-primary text-primary-foreground text-[11px] font-semibold cursor-pointer shrink-0';
+          btn.textContent = 'Use Existing →';
+          btn.addEventListener('click', () => {
+            window.FormModal.completeNested({
+              ok: true,
+              inline: true,
+              patient: {
+                id: m.id,
+                name: m.name,
+                uhid: m.uhid,
+                phone: m.phone,
+                label: m.label,
+                option_label: m.option_label || m.label,
+              },
+            });
+          });
+          row.appendChild(btn);
+        } else if (m.url) {
+          const link = document.createElement('a');
+          link.href = m.url;
+          link.className = 'font-semibold text-primary hover:underline shrink-0';
+          link.textContent = 'Open UHID →';
+          row.appendChild(link);
+        }
+        sharedHintList.appendChild(row);
+      });
+      sharedHint.classList.remove('hidden');
+    } catch (err) {
+      console.error('Shared phone lookup failed:', err);
+    }
+  }
+
+  if (phoneInput && sharedHint) {
+    phoneInput.addEventListener('input', () => {
+      clearTimeout(phoneLookupTimer);
+      phoneLookupTimer = setTimeout(refreshSharedPhoneHint, 220);
+    });
+    if (phoneInput.value.trim()) refreshSharedPhoneHint();
+  }
+
+  if (!dobInput || !yrsInput || !mosInput) return;
+
+  function updatePreviewText(yrsVal, mosVal, isFuture, fromDob) {
+    if (!preview) return;
+    if (isFuture) {
+      preview.textContent = 'Future DOB invalid';
+      preview.className = 'text-[11px] font-semibold text-rose-600 dark:text-rose-400';
+      return;
+    }
+    const hasY = yrsVal !== '' && yrsVal !== null && yrsVal !== undefined;
+    const hasM = mosVal !== '' && mosVal !== null && mosVal !== undefined;
+    if (!hasY && !hasM) {
+      preview.textContent = '';
+      return;
+    }
+    const y = parseInt(yrsVal || '0', 10) || 0;
+    const m = parseInt(mosVal || '0', 10) || 0;
+    preview.textContent = (fromDob ? 'Auto: ' : '') + `${y} yrs ${m} mos`;
+    preview.className = 'text-[11px] font-semibold text-emerald-600 dark:text-emerald-400';
+  }
+
+  function syncFromDob(clearOnEmpty) {
+    const val = (dobInput.value || '').trim();
+    if (!val) {
+      if (clearOnEmpty) {
+        yrsInput.value = '';
+        mosInput.value = '';
+      }
+      updatePreviewText(yrsInput.value, mosInput.value, false, false);
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+    const [by, bm, bd] = val.split('-').map(Number);
+    const now = new Date();
+    const ty = now.getFullYear();
+    const tm = now.getMonth() + 1;
+    const td = now.getDate();
+
+    if (by > ty || (by === ty && (bm > tm || (bm === tm && bd > td)))) {
+      yrsInput.value = '';
+      mosInput.value = '';
+      updatePreviewText('', '', true, true);
+      return;
+    }
+
+    let years = ty - by;
+    let months = tm - bm;
+    if (td < bd) {
+      months -= 1;
+    }
+    if (months < 0) {
+      years -= 1;
+      months += 12;
+    }
+    years = Math.max(0, years);
+    months = Math.max(0, months);
+
+    yrsInput.value = String(years);
+    mosInput.value = String(months);
+    updatePreviewText(years, months, false, true);
+  }
+
+  dobInput.addEventListener('input', () => syncFromDob(true));
+  dobInput.addEventListener('change', () => syncFromDob(true));
+
+  if (dobInput.value) {
+    syncFromDob(false);
+  } else {
+    updatePreviewText(yrsInput.value, mosInput.value, false, false);
+  }
+})();
+</script>

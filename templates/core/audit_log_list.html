@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Audit Logs — {{ hospital_name }}{% endblock %}
+{% block page_title %}System Audit Trail{% endblock %}
+
+{% block content %}
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search actor, summary, record ID..." class="flex-1 min-w-[200px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <div class="w-56">
+    <select name="action" class="w-full h-9 text-xs font-medium">
+      <option value="ALL">All Actions</option>
+      {% for act in action_choices %}
+        <option value="{{ act }}" {% if action_filter == act %}selected{% endif %}>{{ act }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer">Apply Filter</button>
+  <a href="{% url 'core:audit_log_list' %}" class="h-9 px-3 inline-flex items-center text-xs font-medium text-rose-600 hover:underline">Reset</a>
+</form>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="relative w-full overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="h-10 py-3 px-4 font-semibold">Timestamp</th>
+          <th class="h-10 py-3 px-4 font-semibold">Action</th>
+          <th class="h-10 py-3 px-4 font-semibold">Actor</th>
+          <th class="h-10 py-3 px-4 font-semibold">Entity</th>
+          <th class="h-10 py-3 px-4 font-semibold">Summary</th>
+          <th class="h-10 py-3 px-4 font-semibold">IP</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for log in page_obj %}
+        <tr class="hover:bg-muted/50">
+          <td class="py-3 px-4 whitespace-nowrap font-mono text-[11px]">{{ log.created_at|date:"d M Y H:i" }}</td>
+          <td class="py-3 px-4 font-mono font-semibold">{{ log.action }}</td>
+          <td class="py-3 px-4">{{ log.actor|default:"System" }}</td>
+          <td class="py-3 px-4 text-muted-foreground">{{ log.model_name }} #{{ log.object_id }}</td>
+          <td class="py-3 px-4">{{ log.summary }}</td>
+          <td class="py-3 px-4 font-mono text-[11px]">{{ log.ip_address|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="py-8 text-center text-muted-foreground">No audit entries yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+{% endblock %}

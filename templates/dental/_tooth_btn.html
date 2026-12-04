@@ -1,0 +1,13 @@
+<button
+  type="button"
+  data-tooth="{{ t }}"
+  data-surface="{{ te.surface|default:''|escape }}"
+  data-condition="{{ te.condition|default:'CARIES' }}"
+  data-notes="{{ te.notes|default:''|escape }}"
+  data-has-entry="{% if te %}1{% else %}0{% endif %}"
+  title="{% if te %}#{{ t }}: {{ te.get_condition_display }}{% if te.surface %} ({{ te.surface }}){% endif %}{% if te.notes %} — {{ te.notes }}{% endif %}{% else %}#{{ t }}: Click to tag condition{% endif %}"
+  class="tooth-btn w-10 h-12 rounded-lg border text-[11px] font-bold flex flex-col items-center justify-center cursor-pointer transition-all {% if te %}{% if te.condition == 'HEALTHY' %}bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-200{% elif te.condition in 'RCT,CROWN,FILLED,IMPLANT' %}bg-cyan-500/15 border-cyan-500/50 text-cyan-800 dark:text-cyan-200{% else %}bg-amber-500/15 border-amber-500/50 text-amber-800 dark:text-amber-200{% endif %}{% else %}bg-background border-border hover:bg-muted{% endif %}"
+>
+  <span>{{ t }}</span>
+  <span class="text-[9px] font-normal truncate max-w-[36px]">{{ te.condition|default:"OK" }}</span>
+</button>

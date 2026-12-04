@@ -1,0 +1,44 @@
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 bg-muted/20 border-b border-border flex flex-wrap items-center justify-between gap-2">
+    <span class="text-sm font-semibold">Doctor-Wise OPD Volume, Wait Time &amp; Billing Revenue ({{ doctor_performance|length }})</span>
+    <span class="text-[11px] text-muted-foreground">For selected date range and filters</span>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4">Doctor</th>
+          <th class="py-3 px-3">Title / Role</th>
+          <th class="py-3 px-3">Department(s)</th>
+          <th class="py-3 px-3 text-center">OPD Visits</th>
+          <th class="py-3 px-3 text-center">Completed</th>
+          <th class="py-3 px-3 text-center">No-Show</th>
+          <th class="py-3 px-3 text-right">Avg Wait</th>
+          <th class="py-3 px-3 text-center">Invoices</th>
+          <th class="py-3 px-3 text-right">Net Billed</th>
+          <th class="py-3 px-3 text-right">Collected</th>
+          <th class="py-3 px-4 text-right">Due</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for d in doctor_performance %}
+        <tr class="hover:bg-muted/40">
+          <td class="py-3 px-4 font-bold text-foreground">{{ d.name }}</td>
+          <td class="py-3 px-3 text-muted-foreground">{{ d.role }}</td>
+          <td class="py-3 px-3">{{ d.units }}</td>
+          <td class="py-3 px-3 text-center font-mono font-semibold">{{ d.apts_total }}</td>
+          <td class="py-3 px-3 text-center font-mono text-emerald-600">{{ d.apts_completed }}</td>
+          <td class="py-3 px-3 text-center font-mono text-rose-600">{{ d.apts_no_show }}</td>
+          <td class="py-3 px-3 text-right font-mono">{% if d.avg_wait is not None %}{{ d.avg_wait }} mins{% else %}—{% endif %}</td>
+          <td class="py-3 px-3 text-center font-mono">{{ d.invoices_count }}</td>
+          <td class="py-3 px-3 text-right font-mono font-bold">₹{{ d.net_billed }}</td>
+          <td class="py-3 px-3 text-right font-mono font-bold text-emerald-600">₹{{ d.paid }}</td>
+          <td class="py-3 px-4 text-right font-mono {% if d.due > 0 %}font-bold text-rose-600{% else %}text-muted-foreground{% endif %}">₹{{ d.due }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="11" class="py-8 text-center text-muted-foreground">No doctor appointment or billing records in selected filter range.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Service Tariffs — {{ hospital_name }}{% endblock %}
+{% block page_title %}Service Catalog & Tariffs{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between">
+  <p class="text-xs text-muted-foreground">Manage Dental Hospital & Eye Hospital consultation, diagnostic, procedure, and surgery fees.</p>
+  {% if request.user|has_feature:'billing.services' %}
+  <a href="{% url 'billing:service_create' %}" data-modal-form data-modal-size="md" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground h-9 px-4 shadow-sm">+ Add Service Item</a>
+  {% endif %}
+</div>
+
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search code or service name..." class="flex-1 min-w-[200px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <div class="w-48">
+    <select name="unit" class="w-full h-9 text-xs font-medium">
+      <option value="ALL">All Units</option>
+      {% for u in units %}
+        <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Apply Filter</button>
+</form>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="relative w-full overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4 font-semibold">Code</th>
+          <th class="py-3 px-4 font-semibold">Service Name</th>
+          <th class="py-3 px-4 font-semibold">Billing Unit</th>
+          <th class="py-3 px-4 font-semibold">Category</th>
+          <th class="py-3 px-4 font-semibold text-right">Price (₹)</th>
+          <th class="py-3 px-4 font-semibold text-right">Tax %</th>
+          <th class="py-3 px-4 font-semibold">Active</th>
+          <th class="py-3 px-4 font-semibold text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for s in page_obj %}
+        <tr class="hover:bg-muted/50">
+          <td class="py-3 px-4 font-mono font-semibold">{{ s.code }}</td>
+          <td class="py-3 px-4 font-semibold">{{ s.name }}</td>
+          <td class="py-3 px-4">{{ s.billing_unit.name }}</td>
+          <td class="py-3 px-4">{{ s.get_category_display }}</td>
+          <td class="py-3 px-4 text-right font-mono font-bold">₹{{ s.default_price }}</td>
+          <td class="py-3 px-4 text-right font-mono">{{ s.tax_percent }}%</td>
+          <td class="py-3 px-4">{% if s.is_active %}Yes{% else %}No{% endif %}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap space-x-2">
+            {% if request.user|has_feature:'billing.services' %}
+              <a href="{% url 'billing:service_edit' s.pk %}" data-modal-form data-modal-size="md" class="text-primary font-semibold hover:underline">Edit</a>
+              <a href="{% url 'billing:service_delete' s.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="md" class="text-rose-600 font-semibold hover:underline">Delete</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="py-8 text-center text-muted-foreground">No services found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+{% endblock %}

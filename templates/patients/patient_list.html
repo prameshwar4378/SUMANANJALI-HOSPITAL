@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Patient Master (UHID) — {{ hospital_name }}{% endblock %}
+{% block page_title %}Unified Patient Directory (UHID){% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">One UHID shared across Dental Hospital, Eye Hospital, Medical, and Opticals.</p>
+  {% if request.user|has_feature:'patients.manage' %}
+  <a href="{% url 'patients:patient_create' %}" data-modal-form data-modal-size="lg" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">+ Register New Patient</a>
+  {% endif %}
+</div>
+
+<!-- Compact Filters Toolbar -->
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm space-y-2.5">
+  <div class="flex flex-wrap items-center gap-2.5">
+    <div class="relative flex-1 min-w-[220px] flex items-center" data-combobox data-combobox-mode="navigate" data-endpoint="{% url 'patients:patient_search_json' %}">
+      <input type="text" name="q" value="{{ q }}" autocomplete="off" data-combobox-input placeholder="Search Name, UHID, Family Mobile, or 'Mobile + Name'..." class="w-full pl-3 pr-8 h-9 text-xs rounded-md border border-input bg-background shadow-sm focus:outline-none focus:ring-1 focus:ring-primary" />
+      <div data-combobox-menu class="hidden absolute left-0 right-0 top-full mt-1 z-50 bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl overflow-hidden">
+        <div data-combobox-list class="p-1.5 max-h-64 overflow-y-auto space-y-0.5 text-xs"></div>
+        <div class="px-3 py-1.5 bg-muted/40 border-t border-border flex items-center justify-between text-[10px] text-muted-foreground">
+          <span>Click patient to open 360° Profile or press Enter to filter table</span>
+          <span data-combobox-count class="font-mono text-[9px]">0 found</span>
+        </div>
+      </div>
+    </div>
+    <label class="flex items-center gap-2 px-3 h-9 rounded-md border border-input bg-background text-xs font-medium cursor-pointer">
+      <input type="checkbox" name="alerts_only" value="1" {% if alerts_only %}checked{% endif %} class="w-3.5 h-3.5 rounded text-primary" />
+      <span>Risk Alerts Only</span>
+    </label>
+    <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 cursor-pointer shadow-sm">Search</button>
+    {% if q or alerts_only or gender_filter != 'ALL' or blood_filter != 'ALL' %}
+      <a href="{% url 'patients:patient_list' %}" class="inline-flex items-center rounded-md text-xs font-medium h-9 px-2.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30">Reset</a>
+    {% endif %}
+  </div>
+
+  <details class="text-xs" {% if gender_filter != 'ALL' or blood_filter != 'ALL' %}open{% endif %}>
+    <summary class="text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer select-none">More Filters (Gender / Blood Group)</summary>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2">
+      <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+        <select name="gender" class="w-full h-8 bg-transparent text-xs font-medium cursor-pointer">
+          <option value="ALL">All Genders</option>
+          {% for val, lbl in gender_choices %}
+            <option value="{{ val }}" {% if gender_filter == val %}selected{% endif %}>{{ lbl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+        <select name="blood_group" class="w-full h-8 bg-transparent text-xs font-medium cursor-pointer">
+          <option value="ALL">All Blood Groups</option>
+          {% for bg in blood_choices %}
+            <option value="{{ bg }}" {% if blood_filter == bg %}selected{% endif %}>{{ bg }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+  </details>
+</form>
+
+<!-- Table Card -->
+<div class="rounded-xl border border-border bg-card text-card-foreground shadow-sm overflow-hidden">
+  <div class="py-3 px-4 sm:px-6 bg-muted/20 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5">
+      <span class="text-sm font-semibold">Registered Patients</span>
+      <span class="inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground bg-background">
+        {{ page_obj.paginator.count }} total
+      </span>
+    </div>
+    <div class="flex items-center gap-2">
+      <form method="get" class="flex items-center gap-1.5 text-xs">
+        {% for k, v in request.GET.items %}{% if k != 'page_size' and k != 'page' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+        <label class="text-xs text-muted-foreground font-medium">Page Size:</label>
+        <select name="page_size" onchange="this.form.submit()" class="h-8 bg-background border border-input rounded-md px-2 text-xs font-medium">
+          <option value="10" {% if page_size == 10 %}selected{% endif %}>10 per page</option>
+          <option value="25" {% if page_size == 25 %}selected{% endif %}>25 per page</option>
+          <option value="50" {% if page_size == 50 %}selected{% endif %}>50 per page</option>
+          <option value="100" {% if page_size == 100 %}selected{% endif %}>100 per page</option>
+        </select>
+      </form>
+      <button type="button" id="patientColsBtn" onclick="openModal('patientColsModal')" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-accent h-8 px-2.5 cursor-pointer shadow-sm">Columns</button>
+    </div>
+  </div>
+
+  <div class="relative w-full overflow-x-auto">
+    <table id="patientTable" class="w-full text-xs sm:text-sm text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-uhid"><a href="?{% sort_url 'uhid' %}" class="hover:text-amber-300">UHID ⇅</a></th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-name"><a href="?{% sort_url 'full_name' %}" class="hover:text-amber-300">Patient Name ⇅</a></th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-phone">Phone</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-age">Age / Gender</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-alerts">Safety Alerts</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-visits">Visits</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs text-right col-actions">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for p in page_obj %}
+        <tr data-row-href="{% url 'patients:patient_detail' p.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:bg-primary/5">
+          <td class="py-3.5 px-4 font-mono font-bold text-xs col-uhid group-hover:text-primary transition-colors">{{ p.uhid }}</td>
+          <td class="py-3.5 px-4 font-semibold col-name">
+            <a href="{% url 'patients:patient_detail' p.pk %}" class="text-primary group-hover:underline hover:underline">{{ p.full_name }}</a>
+            {% if p.city %}<div class="text-[11px] font-normal text-muted-foreground">{{ p.city }}</div>{% endif %}
+          </td>
+          <td class="py-3.5 px-4 text-xs col-phone">
+            <div>{{ p.phone }}</div>
+            {% if p.shared_phone_count > 1 %}
+              <a href="?q={{ p.phone|urlencode }}" onclick="event.stopPropagation()" class="inline-flex items-center mt-0.5 px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 text-[10px] font-semibold hover:underline" title="View all family members sharing this mobile number">{{ p.shared_phone_count }} on same mobile</a>
+            {% endif %}
+          </td>
+          <td class="py-3.5 px-4 text-xs col-age">{{ p.display_age }} • {{ p.get_gender_display }}</td>
+          <td class="py-3.5 px-4 text-xs col-alerts">
+            {% for al in p.active_allergies %}
+              <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/20">{{ al.allergen_name }}</span>
+            {% endfor %}
+            {% for flag in p.medical_profile.safety_flags %}
+              <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">{{ flag }}</span>
+            {% endfor %}
+          </td>
+          <td class="py-3.5 px-4 font-mono text-xs col-visits">{{ p.visit_count }}</td>
+          <td class="py-3.5 px-4 text-right whitespace-nowrap space-x-2 col-actions">
+            <a href="{% url 'patients:patient_info' p.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center px-2 py-0.5 rounded border border-input bg-background hover:bg-muted text-xs font-semibold text-foreground">Details</a>
+            {% if request.user|has_feature:'patients.manage' %}
+              <a href="{% url 'patients:patient_edit' p.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center px-2 py-0.5 rounded border border-primary/40 text-xs font-semibold text-primary hover:bg-primary/10">Edit</a>
+            {% endif %}
+            <a href="{% url 'patients:patient_detail' p.pk %}" class="text-xs font-semibold text-primary hover:underline">360° History</a>
+            {% if request.user|has_feature:'appointments.book' %}
+              <a href="{% url 'appointments:appointment_book' %}?patient={{ p.pk }}" data-modal-form data-modal-size="xl" class="text-xs font-semibold text-emerald-600 hover:underline">+ Book</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="py-8 text-center text-xs text-muted-foreground">No patients found matching filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+
+{% include "components/_column_modal.html" with modal_id="patientColsModal" table_id="patientTable" %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  initTableColumnManager({
+    tableId: 'patientTable',
+    storageKey: 'hms_cols_patients',
+    modalId: 'patientColsModal',
+    countLabelId: 'patientColsBtn',
+    columns: [
+      { id: 'uhid', label: 'UHID', required: true },
+      { id: 'name', label: 'Patient Name', required: true },
+      { id: 'phone', label: 'Phone' },
+      { id: 'age', label: 'Age / Gender' },
+      { id: 'alerts', label: 'Safety Alerts' },
+      { id: 'visits', label: 'Visit Count' },
+      { id: 'actions', label: 'Actions', required: true }
+    ]
+  });
+});
+</script>
+{% endblock %}

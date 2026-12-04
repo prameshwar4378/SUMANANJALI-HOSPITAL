@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Follow-Up Recalls — {{ hospital_name }}{% endblock %}
+{% block page_title %}Patient Follow-Up & Recall Desk{% endblock %}
+
+{% block content %}
+<!-- Recall Funnel KPIs -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+  <a href="?{% query_transform window='OVERDUE' status='PENDING' page=1 %}" class="bg-card border {% if window_filter == 'OVERDUE' %}border-rose-500 ring-1 ring-rose-500{% else %}border-border{% endif %} rounded-xl p-3.5 shadow-sm hover:bg-muted/40">
+    <div class="text-[11px] font-semibold text-rose-600 uppercase">Overdue Recalls</div>
+    <div class="text-2xl font-extrabold text-rose-600 mt-1">{{ kpi.overdue }}</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5">Missed target review date</div>
+  </a>
+  <a href="?{% query_transform window='TODAY' status='PENDING' page=1 %}" class="bg-card border {% if window_filter == 'TODAY' %}border-amber-500 ring-1 ring-amber-500{% else %}border-border{% endif %} rounded-xl p-3.5 shadow-sm hover:bg-muted/40">
+    <div class="text-[11px] font-semibold text-amber-600 uppercase">Due Today</div>
+    <div class="text-2xl font-extrabold text-amber-600 mt-1">{{ kpi.due_today }}</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5">Priority reminder calls today</div>
+  </a>
+  <a href="?{% query_transform window='WEEK' status='PENDING' page=1 %}" class="bg-card border {% if window_filter == 'WEEK' %}border-blue-500 ring-1 ring-blue-500{% else %}border-border{% endif %} rounded-xl p-3.5 shadow-sm hover:bg-muted/40">
+    <div class="text-[11px] font-semibold text-blue-600 uppercase">Next 7 Days</div>
+    <div class="text-2xl font-extrabold text-blue-600 mt-1">{{ kpi.upcoming_week }}</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5">Upcoming recall pipeline</div>
+  </a>
+  <a href="?{% query_transform window='ALL' status='ALL' page=1 %}" class="bg-card border border-border rounded-xl p-3.5 shadow-sm hover:bg-muted/40">
+    <div class="text-[11px] font-semibold text-emerald-600 uppercase">Recall Conversion</div>
+    <div class="text-2xl font-extrabold text-emerald-600 mt-1">{{ kpi.conversion_rate }}%</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5">{{ kpi.converted }} / {{ kpi.total }} booked or completed</div>
+  </a>
+</div>
+
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
+  <input type="hidden" name="window" value="{{ window_filter }}">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search UHID, patient, phone, purpose..." class="flex-1 min-w-[200px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <div class="w-44">
+    <select name="unit" class="w-full h-9 text-xs font-medium">
+      <option value="ALL">All Departments</option>
+      {% for u in clinical_units %}
+        <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="w-48">
+    <select name="status" class="w-full h-9 text-xs font-medium">
+      <option value="ALL" {% if status_filter == 'ALL' %}selected{% endif %}>All Statuses</option>
+      {% for val, lbl in status_choices %}
+        <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ lbl }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="flex items-center gap-1.5 text-xs">
+    <a href="?{% query_transform window='ALL' page=1 %}" class="h-9 inline-flex items-center px-2.5 rounded-md border {% if window_filter == 'ALL' %}border-primary bg-primary/10 text-primary font-semibold{% else %}border-border bg-background{% endif %}">All Dates</a>
+    <a href="?{% query_transform window='OVERDUE' page=1 %}" class="h-9 inline-flex items-center px-2.5 rounded-md border {% if window_filter == 'OVERDUE' %}border-rose-500 bg-rose-500/10 text-rose-600 font-semibold{% else %}border-border bg-background{% endif %}">Overdue</a>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Apply Filter</button>
+</form>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="relative w-full overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4 font-semibold">Recommended Date</th>
+          <th class="py-3 px-4 font-semibold">Patient</th>
+          <th class="py-3 px-4 font-semibold">Department / Doctor</th>
+          <th class="py-3 px-4 font-semibold">Recall Purpose</th>
+          <th class="py-3 px-4 font-semibold">Reminders</th>
+          <th class="py-3 px-4 font-semibold">Status</th>
+          <th class="py-3 px-4 font-semibold text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for fu in page_obj %}
+        <tr class="hover:bg-muted/50">
+          <td class="py-3 px-4 font-semibold {% if fu.recommended_date < today and fu.status == 'PENDING' %}text-rose-600{% endif %}">
+            {{ fu.recommended_date|date:"d M Y" }}
+            {% if fu.recommended_date < today and fu.status == 'PENDING' %}<div class="text-[10px] font-bold">OVERDUE</div>{% endif %}
+          </td>
+          <td class="py-3 px-4">
+            <a href="{% url 'patients:patient_detail' fu.patient.pk %}" class="font-semibold text-primary hover:underline">{{ fu.patient.full_name }}</a>
+            <div class="text-[10px] text-muted-foreground">{{ fu.patient.uhid }} • {{ fu.patient.phone }}</div>
+          </td>
+          <td class="py-3 px-4">{{ fu.billing_unit.name }}<div class="text-[10px] text-muted-foreground">{{ fu.doctor.display_name }}</div></td>
+          <td class="py-3 px-4 font-medium">{{ fu.purpose }}</td>
+          <td class="py-3 px-4 text-[11px]">{{ fu.reminders.count }} logged</td>
+          <td class="py-3 px-4"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ fu.status|status_badge_classes }}">{{ fu.get_status_display }}</span></td>
+          <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+            <button type="button" onclick="openReminderModal('{{ fu.pk }}', '{{ fu.patient.full_name|escapejs }}')" class="text-primary font-semibold hover:underline cursor-pointer">Log Call/SMS</button>
+            {% if fu.status == 'PENDING' %}
+              <a href="{% url 'appointments:appointment_book' %}?patient={{ fu.patient.pk }}&followup={{ fu.pk }}&unit={{ fu.billing_unit.pk }}&doctor={{ fu.doctor.pk }}" data-modal-form data-modal-size="xl" class="px-2 py-1 rounded bg-primary text-primary-foreground font-semibold text-[11px]">Book Slot</a>
+              <form method="post" action="{% url 'appointments:followup_status' fu.pk %}" class="inline">
+                {% csrf_token %}<input type="hidden" name="status" value="MISSED">
+                <button type="submit" class="text-amber-600 font-semibold hover:underline cursor-pointer">Missed</button>
+              </form>
+              <form method="post" action="{% url 'appointments:followup_status' fu.pk %}" class="inline">
+                {% csrf_token %}<input type="hidden" name="status" value="CANCELLED">
+                <button type="submit" class="text-rose-600 font-semibold hover:underline cursor-pointer">Cancel</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="py-8 text-center text-muted-foreground">No follow-up recalls found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+
+<!-- Reminder Log Modal -->
+<div id="reminderModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold" id="remModalTitle">Log Follow-Up Reminder</h3>
+      <button type="button" onclick="closeModal('reminderModal')" class="p-1 text-muted-foreground">✕</button>
+    </div>
+    <form method="post" class="p-5 space-y-3">
+      {% csrf_token %}
+      <input type="hidden" name="followup_id" id="remFollowupId">
+      {% for field in reminder_form %}
+        {% include "components/_form_field.html" with field=field %}
+      {% endfor %}
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal('reminderModal')" class="h-8 px-3 rounded-md border border-input text-xs">Cancel</button>
+        <button type="submit" class="h-8 px-4 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Save Reminder</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function openReminderModal(id, name) {
+  document.getElementById('remFollowupId').value = id;
+  document.getElementById('remModalTitle').textContent = 'Log Reminder — ' + name;
+  openModal('reminderModal');
+}
+</script>
+{% endblock %}

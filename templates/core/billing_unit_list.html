@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Billing Titles Setup — {{ hospital_name }}{% endblock %}
+{% block page_title %}Hospital Billing Units & Titles{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">Configure distinct invoice titles, prefixes, logos, registration numbers, and tax IDs for each hospital unit.</p>
+  <a href="{% url 'core:hospital_settings' %}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">Edit Hospital Branding</a>
+</div>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="relative w-full overflow-x-auto">
+    <table class="w-full text-xs sm:text-sm text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="h-10 py-3 px-4 font-semibold text-xs">Unit</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs">Printed Billing Title</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs">Invoice Prefix</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs">Next Seq</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs">Token Prefix</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs">Billing Status</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for u in units %}
+        {% with u_logo=u|effective_unit_logo:hospital_logo %}
+        <tr class="hover:bg-muted/50">
+          <td class="py-3.5 px-4 font-semibold">
+            <div class="flex items-center gap-2.5">
+              {% if u_logo %}
+                <img src="{{ u_logo }}" alt="{{ u.name }}" class="w-7 h-7 rounded-md object-contain bg-white border border-border p-0.5 shrink-0" title="{% if u.logo %}Custom Unit Logo{% else %}Hospital Default Logo{% endif %}">
+              {% else %}
+                <span class="w-7 h-7 rounded-md bg-[#28375C] text-white inline-flex items-center justify-center text-[10px] font-bold shrink-0">{{ u.token_prefix }}</span>
+              {% endif %}
+              <span>{{ u.name }} <span class="text-[10px] font-mono text-muted-foreground">({{ u.code }})</span></span>
+            </div>
+          </td>
+          <td class="py-3.5 px-4 font-bold text-[#28375C] dark:text-blue-300">{{ u.billing_title }}</td>
+          <td class="py-3.5 px-4 font-mono">{{ u.invoice_prefix }}-</td>
+          <td class="py-3.5 px-4 font-mono">{{ u.next_invoice_seq }}</td>
+          <td class="py-3.5 px-4 font-mono">{{ u.token_prefix }}-</td>
+          <td class="py-3.5 px-4">
+            {% if u.is_billing_active %}<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">Active</span>
+            {% else %}<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20">Phase 2 (Rx Queue Active)</span>{% endif %}
+          </td>
+          <td class="py-3.5 px-4 text-right">
+            <a href="{% url 'core:billing_unit_edit' u.pk %}" data-modal-form data-modal-size="lg" class="text-xs font-semibold text-primary hover:underline">Configure Title</a>
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

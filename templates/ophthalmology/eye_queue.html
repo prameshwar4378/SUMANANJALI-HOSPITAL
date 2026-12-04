@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Eye OPD Queue — {{ hospital_name }}{% endblock %}
+{% block page_title %}Eye Hospital — OPD & Optometry Queue{% endblock %}
+
+{% block content %}
+<div class="bg-card p-3.5 rounded-xl border border-border shadow-sm space-y-3">
+  {% include "components/_opd_status_tabs.html" %}
+  <form method="get" class="pt-2.5 border-t border-border/70 flex flex-wrap items-center gap-2.5">
+    <input type="hidden" name="status" value="{{ status_filter }}" />
+    <input type="text" name="q" value="{{ q }}" placeholder="Search Token, UHID, Patient, Phone..." class="flex-1 min-w-[200px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+    <input type="date" name="date" value="{{ date_filter }}" class="h-9 px-3 text-xs rounded-md border border-input bg-background" />
+    <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Filter Queue</button>
+    {% if q %}
+      <a href="?{% query_transform q='' page=1 %}" class="h-9 inline-flex items-center px-3 rounded-md text-xs font-medium border border-input bg-background hover:bg-muted text-muted-foreground">Clear</a>
+    {% endif %}
+  </form>
+</div>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 bg-muted/20 border-b border-border flex flex-wrap justify-between items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="text-sm font-semibold">Eye OPD Patients ({{ page_obj.paginator.count }})</span>
+      {% if status_filter != 'ALL' %}
+        <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ status_filter|status_badge_classes }}">{{ active_status_label }}</span>
+      {% endif %}
+      <span class="text-[11px] font-normal text-muted-foreground">Step 1: Optometry → Step 2: Eye Exam</span>
+    </div>
+    <div class="flex items-center gap-3 text-xs">
+      <a href="{% url 'appointments:token_queue' %}" class="font-semibold text-emerald-600 hover:underline">Waiting Token Board →</a>
+      <a href="{% url 'ophthalmology:surgeries' %}" class="font-semibold text-primary hover:underline">Surgery & OT Register →</a>
+    </div>
+  </div>
+  <div class="relative w-full overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4">Token</th>
+          <th class="py-3 px-4">Slot</th>
+          <th class="py-3 px-4">Patient</th>
+          <th class="py-3 px-4">Safety Alerts</th>
+          <th class="py-3 px-4">Optometry</th>
+          <th class="py-3 px-4">Status</th>
+          <th class="py-3 px-4 text-right">Next Step</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for apt in page_obj %}
+        <tr {% if not apt.optometry_workup and request.user|has_feature:'eye.optometry' %}data-row-href="{% url 'ophthalmology:optometry' apt.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors {% if apt.status == 'CALLED' or apt.status == 'IN_CONSULT' %}bg-primary/5{% endif %}"{% elif request.user|has_feature:'eye.exam' %}data-row-href="{% url 'ophthalmology:exam' apt.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors {% if apt.status == 'CALLED' or apt.status == 'IN_CONSULT' %}bg-primary/5{% endif %}"{% elif request.user|has_feature:'eye.optometry' %}data-row-href="{% url 'ophthalmology:optometry' apt.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors"{% else %}class="hover:bg-muted/50"{% endif %}>
+          <td class="py-3 px-4 font-mono font-bold">{{ apt.token_number|default:"Walk-in" }}</td>
+          <td class="py-3 px-4">{{ apt.slot_time|time:"h:i A"|default:"—" }}</td>
+          <td class="py-3 px-4">
+            <a href="{% url 'patients:patient_detail' apt.patient.pk %}" class="font-semibold text-primary hover:underline">{{ apt.patient.full_name }}</a>
+            <div class="text-[10px] text-muted-foreground">{{ apt.patient.uhid }} • {{ apt.patient.display_age }}</div>
+          </td>
+          <td class="py-3 px-4">
+            {% for al in apt.patient.active_allergies %}
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-600 text-white">{{ al.allergen_name }}</span>
+            {% endfor %}
+            {% for f in apt.patient.medical_profile.safety_flags %}
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-800 dark:text-amber-300">{{ f }}</span>
+            {% endfor %}
+          </td>
+          <td class="py-3 px-4">
+            {% if apt.optometry_workup %}
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">Recorded</span>
+            {% else %}
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20">Pending</span>
+            {% endif %}
+          </td>
+          <td class="py-3 px-4"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ apt.status|status_badge_classes }}">{{ apt.get_status_display }}</span></td>
+          <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+            {% if not apt.optometry_workup %}
+              {% if request.user|has_feature:'eye.optometry' or request.user|has_feature:'eye.exam' %}
+                <a href="{% url 'ophthalmology:optometry' apt.pk %}" class="px-2.5 py-1 rounded bg-sky-600 text-white font-semibold text-[11px]">Start Optometry →</a>
+              {% endif %}
+              {% if request.user|has_feature:'eye.exam' %}
+                <a href="{% url 'ophthalmology:exam' apt.pk %}" class="text-[11px] font-semibold text-primary hover:underline">Eye Exam</a>
+              {% endif %}
+            {% else %}
+              {% if request.user|has_feature:'eye.optometry' or request.user|has_feature:'eye.exam' %}
+                <a href="{% url 'ophthalmology:optometry' apt.pk %}" class="text-[11px] font-medium text-muted-foreground hover:text-primary">Optometry</a>
+              {% endif %}
+              {% if request.user|has_feature:'eye.exam' %}
+                <a href="{% url 'ophthalmology:exam' apt.pk %}" class="px-2.5 py-1 rounded bg-primary text-primary-foreground font-semibold text-[11px]">Open Eye Exam →</a>
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="7" class="py-8 text-center text-muted-foreground">
+            {% if status_filter != 'ALL' %}
+              No Eye OPD patients with status <strong>{{ active_status_label }}</strong> for this filter.
+              {% if total_queue_count > 0 %}
+                <a href="?{% query_transform status='ALL' page=1 %}" class="ml-1.5 font-semibold text-primary hover:underline">View All ({{ total_queue_count }}) →</a>
+              {% endif %}
+            {% else %}
+              No Eye OPD appointments for this date.
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+{% endblock %}

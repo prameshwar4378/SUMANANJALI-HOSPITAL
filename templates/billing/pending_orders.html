@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Pending Doctor Orders — {{ hospital_name }}{% endblock %}
+{% block page_title %}Pending Doctor & Reception Billable Orders{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">Select pending orders belonging to the same patient and Billing Unit to generate an invoice under that unit's Billing Title.</p>
+  {% if request.user|has_feature:'billing.create_invoice' %}
+    <a href="{% url 'billing:invoice_create' %}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">+ Create Direct Invoice</a>
+  {% endif %}
+</div>
+
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search UHID, patient, phone, procedure..." class="flex-1 min-w-[200px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <div class="w-48">
+    <select name="unit" class="w-full h-9 text-xs font-medium">
+      <option value="ALL">All Billing Titles</option>
+      {% for u in accessible_units %}
+        <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Apply Filter</button>
+</form>
+
+<form method="get" action="{% url 'billing:invoice_create' %}" id="bulkBillForm">
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border flex flex-wrap items-center justify-between gap-2">
+      <span class="text-sm font-semibold">Pending Orders ({{ page_obj.paginator.count }})</span>
+      <button type="submit" class="inline-flex items-center rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 h-8 px-3.5 cursor-pointer shadow-sm">
+        Generate Invoice for Selected Orders →
+      </button>
+    </div>
+
+    <div class="relative w-full overflow-x-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr>
+            <th class="py-3 px-3 w-10">Pick</th>
+            <th class="py-3 px-3">Billing Title</th>
+            <th class="py-3 px-3">Patient</th>
+            <th class="py-3 px-3">Ordered Item / Procedure</th>
+            <th class="py-3 px-3">Qty</th>
+            <th class="py-3 px-3">Est. Amount</th>
+            <th class="py-3 px-3">Ordered By</th>
+            <th class="py-3 px-3 text-right">Quick Action</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for ord in page_obj %}
+          <tr class="hover:bg-muted/50">
+            <td class="py-3 px-3">
+              <input type="checkbox" name="orders" value="{{ ord.pk }}" data-patient="{{ ord.patient_id }}" data-unit="{{ ord.billing_unit_id }}" class="order-cb w-4 h-4 rounded text-primary cursor-pointer" />
+            </td>
+            <td class="py-3 px-3">
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#28375C]/10 text-[#28375C] dark:text-blue-300 border border-[#28375C]/20">
+                {% with u_logo=ord.billing_unit|effective_unit_logo:hospital_logo %}
+                  {% if u_logo %}
+                    <img src="{{ u_logo }}" alt="{{ ord.billing_unit.billing_title }}" class="w-4 h-4 rounded-sm object-contain bg-white p-0.2 shrink-0">
+                  {% endif %}
+                {% endwith %}
+                <span>{{ ord.billing_unit.billing_title }}</span>
+              </span>
+            </td>
+            <td class="py-3 px-3">
+              <a href="{% url 'patients:patient_detail' ord.patient.pk %}" class="font-semibold text-primary hover:underline">{{ ord.patient.full_name }}</a>
+              <div class="text-[10px] text-muted-foreground">{{ ord.patient.uhid }} • {{ ord.patient.phone }}</div>
+            </td>
+            <td class="py-3 px-3 font-medium">{{ ord.description }}</td>
+            <td class="py-3 px-3 font-mono">{{ ord.quantity }}</td>
+            <td class="py-3 px-3 font-mono font-bold">₹{{ ord.estimated_total }}</td>
+            <td class="py-3 px-3 text-muted-foreground">{{ ord.ordered_by|default:"—" }}<div class="text-[10px]">{{ ord.created_at|date:"d M H:i" }}</div></td>
+            <td class="py-3 px-3 text-right whitespace-nowrap space-x-1.5">
+              {% if ord.same_group_count > 1 %}
+                <a href="{% url 'billing:invoice_create' %}?{{ ord.same_group_query }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold text-[11px]">Bill All ({{ ord.same_group_count }}) →</a>
+              {% endif %}
+              <a href="{% url 'billing:invoice_create' %}?orders={{ ord.pk }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded bg-primary text-primary-foreground font-semibold text-[11px]">Bill Now</a>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="8" class="py-8 text-center text-muted-foreground">No pending billable orders right now.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "components/_pagination.html" with page_obj=page_obj %}
+  </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.getElementById('bulkBillForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  const checked = Array.from(document.querySelectorAll('.order-cb:checked'));
+  if (!checked.length) {
+    alert('Select at least one pending order first.');
+    return;
+  }
+  const units = new Set(checked.map(c => c.dataset.unit));
+  const patients = new Set(checked.map(c => c.dataset.patient));
+  if (units.size > 1 || patients.size > 1) {
+    alert('Separate Billing Titles rule: selected orders must belong to the same Patient and the same Billing Unit (Dental or Eye).');
+    return;
+  }
+  const params = checked.map(c => 'orders=' + encodeURIComponent(c.value)).join('&');
+  FormModal.open("{% url 'billing:invoice_create' %}?" + params, { size: 'xl' });
+});
+</script>
+{% endblock %}

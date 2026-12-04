@@ -1,0 +1,146 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between gap-3 bg-card">
+  <div class="min-w-0">
+    <div class="flex flex-wrap items-center gap-2">
+      <h3 class="text-sm font-bold text-foreground truncate">Treatment Plan Details — {{ plan.procedure_name }}</h3>
+      <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ plan.status|status_badge_classes }}">{{ plan.get_status_display }}</span>
+    </div>
+    <p class="text-[11px] text-muted-foreground mt-0.5">
+      {{ patient.full_name }} ({{ patient.uhid }}) • Visit {{ apt.appointment_no }} • Created {{ plan.created_at|date:"d M Y, h:i A" }}
+    </p>
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer shrink-0">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted shrink-0">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{{ request.get_full_path }}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+  <input type="hidden" name="action" id="planDetailActionInput" value="update_plan">
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4 text-xs">
+    <!-- Plan Summary Snapshot -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3.5 rounded-xl border border-border bg-muted/20">
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Catalog Service</div>
+        <div class="font-semibold text-foreground mt-0.5">
+          {% if plan.service_item %}
+            {{ plan.service_item.name }}
+            <span class="block text-[10px] font-mono text-muted-foreground">{{ plan.service_item.code }}</span>
+          {% else %}
+            Custom Procedure
+          {% endif %}
+        </div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Teeth / Arch</div>
+        <div class="font-mono font-bold text-primary mt-0.5">{{ plan.tooth_numbers|default:"General / Full Arch" }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Estimated Cost</div>
+        <div class="font-mono font-bold text-foreground mt-0.5">₹{{ plan.estimated_cost }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Dentist / Visit</div>
+        <div class="font-semibold text-foreground mt-0.5">{{ plan.consultation.dentist.display_name|default:"—" }}</div>
+        <div class="text-[10px] text-muted-foreground">{{ apt.appointment_date|date:"d M Y" }}</div>
+      </div>
+    </div>
+
+    <!-- Sittings Progress -->
+    <div class="p-3.5 rounded-xl border border-border bg-card space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-bold text-foreground">Multi-Sitting Progress: {{ plan.completed_sittings }} / {{ plan.total_sittings }} sittings ({{ progress_pct }}%)</span>
+        <a
+          href="{% url 'patients:dental_sitting_add' patient.pk plan.pk %}?next={{ next_url|urlencode }}"
+          data-modal-form
+          data-modal-size="md"
+          class="inline-flex items-center px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-sm"
+        >+ Log Sitting</a>
+      </div>
+      <div class="w-full h-2 rounded-full bg-muted overflow-hidden">
+        <div class="h-full bg-emerald-600 transition-all" style="width: {{ progress_pct }}%"></div>
+      </div>
+
+      {% if sittings %}
+      <div class="pt-2 space-y-1.5 border-t border-border/60">
+        {% for sit in sittings %}
+        <div class="flex flex-wrap items-center justify-between gap-2 py-1.5 px-2.5 rounded-lg bg-muted/20 border border-border/60">
+          <div>
+            <span class="font-mono font-bold text-primary">Sitting #{{ sit.sitting_number }}</span>
+            <span class="text-muted-foreground mx-1">•</span>
+            <span>{{ sit.sitting_date|date:"d M Y" }}</span>
+            <span class="text-muted-foreground mx-1">—</span>
+            <span class="font-medium text-foreground">{{ sit.stage_notes }}</span>
+          </div>
+          <div class="text-[11px] text-muted-foreground">
+            {{ sit.performed_by.display_name|default:"Clinician" }}
+            {% if sit.is_completed %}<span class="ml-1.5 text-emerald-600 font-semibold">✓ Completed</span>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="text-[11px] text-muted-foreground pt-1">No individual sittings recorded yet. Click <strong>+ Log Sitting</strong> to record progress.</div>
+      {% endif %}
+    </div>
+
+    <!-- Clinical Plan Notes & Linked Billing Status -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="p-3 rounded-xl border border-border bg-muted/15 space-y-1">
+        <div class="text-[10px] font-bold uppercase text-muted-foreground">Treatment Plan Notes</div>
+        <div class="text-foreground whitespace-pre-line">{{ plan.notes|default:"No clinical plan notes recorded." }}</div>
+      </div>
+      <div class="p-3 rounded-xl border border-border bg-muted/15 space-y-1.5">
+        <div class="text-[10px] font-bold uppercase text-muted-foreground">Linked Dental Billing Orders</div>
+        {% for ord in related_orders %}
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="truncate font-medium">{{ ord.description }}</span>
+            <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 {{ ord.status|status_badge_classes }}">
+              {% if ord.invoice %}{{ ord.invoice.invoice_number }} ({{ ord.invoice.get_status_display }}){% else %}{{ ord.get_status_display }}{% endif %}
+            </span>
+          </div>
+        {% empty %}
+          <div class="text-muted-foreground text-[11px]">No linked billing order on this visit.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Editable Plan Details & Lifecycle Status -->
+    <div class="p-4 rounded-xl border border-border bg-card space-y-3">
+      <div class="font-bold text-foreground border-b border-border pb-1.5">Edit / Update Plan Details &amp; Status</div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {% for field in form %}
+          <div class="{% if field.name == 'notes' %}sm:col-span-2{% endif %}">
+            {% include "components/_form_field.html" with field=field %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Inline Delete Warning Confirmation -->
+    <div id="planDeleteConfirmBox" class="hidden rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 space-y-2 text-rose-700 dark:text-rose-300">
+      <div class="font-bold">Confirm Delete Treatment Plan</div>
+      <p class="text-[11px]">Are you sure you want to permanently delete <strong>{{ plan.procedure_name }}</strong> and its {{ sittings|length }} logged sitting(s)? Any existing billing orders or invoices remain untouched.</p>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" onclick="document.getElementById('planDeleteConfirmBox').classList.add('hidden')" class="h-8 px-3 rounded-md border border-input bg-background text-foreground text-xs font-medium cursor-pointer">Keep Plan</button>
+        <button type="submit" onclick="document.getElementById('planDetailActionInput').value='delete_plan'" class="h-8 px-3.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer">Yes, Delete Plan</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+    <button type="button" onclick="var box=document.getElementById('planDeleteConfirmBox');box.classList.remove('hidden');box.scrollIntoView({behavior:'smooth',block:'nearest'});" class="h-9 px-3.5 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer">Delete Plan</button>
+    <div class="flex items-center gap-2">
+      {% if is_modal_popup %}
+        <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Close</button>
+      {% else %}
+        <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Back</a>
+      {% endif %}
+      <button type="submit" onclick="document.getElementById('planDetailActionInput').value='update_plan'" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Save Plan Changes</button>
+    </div>
+  </div>
+</form>

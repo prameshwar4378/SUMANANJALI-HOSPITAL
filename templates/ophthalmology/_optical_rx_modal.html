@@ -1,0 +1,57 @@
+<!-- Persistent Optical Rx Create / Update / Delete Modal -->
+<div id="{{ modal_id }}" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if optical_modal_open %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <h3 class="text-sm font-bold">
+          {% if existing_optical_rx %}
+            Update Optical Glass Prescription ({{ existing_optical_rx.rx_number }})
+          {% else %}
+            Issue Optical Glass Prescription (Shared with Opticals)
+          {% endif %}
+        </h3>
+        {% if existing_optical_rx %}
+          <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300">
+            {{ existing_optical_rx.get_order_status_display }}
+          </span>
+        {% endif %}
+      </div>
+      <button type="button" onclick="closeModal('{{ modal_id }}')" class="p-1 text-muted-foreground hover:text-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" id="{{ modal_id }}ActionInput" value="save_optical_rx">
+      {% if existing_optical_rx %}
+        <input type="hidden" name="optical_rx_id" value="{{ existing_optical_rx.pk }}">
+      {% endif %}
+      <div class="p-5 max-h-[75vh] overflow-y-auto space-y-3">
+        {% if existing_optical_rx %}
+          <div class="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-800 dark:text-indigo-300 flex flex-wrap items-center justify-between gap-2">
+            <span>Loaded saved prescription <strong>{{ existing_optical_rx.rx_number }}</strong>. Changes update this record synced with Opticals.</span>
+            <a href="{% url 'prescriptions:optical_rx_print' existing_optical_rx.pk %}" target="_blank" class="font-semibold underline">Print Rx →</a>
+          </div>
+        {% endif %}
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {% for field in optical_form %}
+            <div class="{% if field.name == 'remarks' %}col-span-2 sm:col-span-3{% endif %}">{% include "components/_form_field.html" with field=field %}</div>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          {% if existing_optical_rx and existing_optical_rx.order_status != 'DELIVERED' %}
+            <button type="submit" onclick="if(!confirm('Delete optical prescription {{ existing_optical_rx.rx_number }}?')){return false;}var a=this.form.querySelector('#{{ modal_id }}ActionInput');if(a){a.value='delete_optical_rx';}" class="h-9 px-3.5 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer">
+              Delete Rx
+            </button>
+          {% endif %}
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeModal('{{ modal_id }}')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+          <button type="submit" onclick="var a=this.form.querySelector('#{{ modal_id }}ActionInput');if(a){a.value='save_optical_rx';}" class="h-9 px-5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer shadow-sm">
+            {% if existing_optical_rx %}Update Optical Rx{% else %}Issue Optical Rx{% endif %}
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>

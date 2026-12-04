@@ -1,0 +1,111 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">+</span>
+    <span>{% if is_create %}Create User & Assign Feature Access{% else %}Edit User Access: {{ staff_obj.display_name }}{% endif %}</span>
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% if is_create %}{% url 'accounts:staff_create' %}{% else %}{% url 'accounts:staff_edit' staff_obj.pk %}{% endif %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
+    {% if form.non_field_errors %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600">{{ form.non_field_errors|join:", " }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      {% for field in form %}
+        {% if field.name == 'assigned_units' %}
+          <div class="sm:col-span-2 lg:col-span-3 space-y-1.5">
+            <label class="block text-xs font-semibold">{{ field.label }}</label>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg border border-border bg-muted/20 text-xs">
+              {% for checkbox in field %}
+                <label class="flex items-center gap-2 cursor-pointer">{{ checkbox.tag }} <span>{{ checkbox.choice_label }}</span></label>
+              {% endfor %}
+            </div>
+          </div>
+        {% else %}
+          {% include "components/_form_field.html" with field=field %}
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <div class="border-t border-border pt-4">
+      {% include "accounts/_feature_matrix.html" %}
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4 cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4">Cancel</a>
+    {% endif %}
+    <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 cursor-pointer shadow-sm">Save User & Permissions</button>
+  </div>
+</form>
+
+<script data-modal-script>
+(function () {
+  const root = document.getElementById('globalFormModalDialog') || document;
+  const presets = {{ role_presets_json|safe }};
+  const roleSelect = root.querySelector('#id_custom_role');
+  const overrideCb = root.querySelector('#id_override_role_features');
+
+  function applyRolePreset(roleId) {
+    const p = presets[String(roleId)];
+    if (!p) return;
+    const featSet = new Set(p.features || []);
+    const unitSet = new Set(p.unit_ids || []);
+    root.querySelectorAll('.feature-cb').forEach(cb => {
+      cb.checked = featSet.has(cb.value);
+    });
+    root.querySelectorAll('input[name="assigned_units"]').forEach(ub => {
+      ub.checked = unitSet.has(String(ub.value));
+    });
+    if (overrideCb) overrideCb.checked = false;
+  }
+
+  if (roleSelect) {
+    roleSelect.addEventListener('change', () => {
+      if (roleSelect.value) applyRolePreset(roleSelect.value);
+    });
+  }
+
+  root.querySelectorAll('.feature-cb').forEach(cb => {
+    cb.addEventListener('change', () => {
+      if (overrideCb && roleSelect && roleSelect.value) {
+        overrideCb.checked = true;
+      }
+    });
+  });
+
+  const selectAll = root.querySelector('[data-select-all-features]');
+  const clearAll = root.querySelector('[data-clear-all-features]');
+  if (selectAll) {
+    selectAll.addEventListener('click', () => {
+      root.querySelectorAll('.feature-cb').forEach(c => c.checked = true);
+      if (overrideCb && roleSelect && roleSelect.value) overrideCb.checked = true;
+    });
+  }
+  if (clearAll) {
+    clearAll.addEventListener('click', () => {
+      root.querySelectorAll('.feature-cb').forEach(c => c.checked = false);
+      if (overrideCb && roleSelect && roleSelect.value) overrideCb.checked = true;
+    });
+  }
+  root.querySelectorAll('[data-toggle-feature-group]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const grp = btn.closest('[data-feature-group]');
+      const boxes = Array.from(grp.querySelectorAll('.feature-cb'));
+      const allChecked = boxes.every(b => b.checked);
+      boxes.forEach(b => b.checked = !allChecked);
+      if (overrideCb && roleSelect && roleSelect.value) overrideCb.checked = true;
+    });
+  });
+})();
+</script>

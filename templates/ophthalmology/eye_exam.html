@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Eye Clinical Exam — {{ patient.uhid }}{% endblock %}
+{% block page_title %}Ophthalmology EMR — {{ patient.full_name }} ({{ apt.token_number|default:apt.appointment_no }}){% endblock %}
+
+{% block content %}
+{% include "components/_safety_banner.html" with patient=patient %}
+
+<!-- Quick Clinical Action Toolbar -->
+<div class="bg-card border border-border rounded-xl p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-2">
+    <button type="button" onclick="openModal('eyeExamModal')" class="h-8 px-3.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer shadow-sm">1. Eye Exam & Diagnosis</button>
+    <button type="button" onclick="openModal('eyeOpticalRxModal')" class="h-8 px-3.5 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 text-xs font-semibold cursor-pointer shadow-sm">
+      {% if existing_optical_rx %}2. Edit Optical Rx ({{ existing_optical_rx.rx_number }}){% else %}2. + Optical Rx{% endif %}
+    </button>
+    <button type="button" onclick="openModal('eyeMedRxModal')" class="h-8 px-3.5 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer">3. + Eye Drops / Med Rx</button>
+    <details class="relative">
+      <summary class="list-none inline-flex items-center h-8 px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer select-none">More Actions ▾</summary>
+      <div class="absolute left-0 mt-1.5 z-30 w-52 bg-popover border border-border rounded-xl shadow-xl p-1.5 space-y-1 text-xs">
+        <button type="button" onclick="this.closest('details').open=false;openModal('eyeDiagModal')" class="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-muted font-medium cursor-pointer">+ Biometry / OCT Scan</button>
+        <button type="button" onclick="this.closest('details').open=false;openModal('eyeSurgeryModal')" class="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-muted font-medium text-emerald-600 cursor-pointer">+ Surgery / OT Record</button>
+        <button type="button" onclick="this.closest('details').open=false;openModal('eyeFollowupModal')" class="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-muted font-medium cursor-pointer">+ Queue Recall Follow-Up</button>
+        <button type="button" onclick="this.closest('details').open=false;openModal('eyeReferralModal')" class="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-muted font-medium text-indigo-600 cursor-pointer">+ Refer to Dental Hospital</button>
+      </div>
+    </details>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{% url 'ophthalmology:queue' %}" class="h-8 inline-flex items-center px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">← Queue</a>
+    {% if apt.status != 'COMPLETED' %}
+    <form method="post" class="inline">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="complete_visit">
+      <button type="submit" class="h-8 px-3.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer shadow-sm">✓ Finish Visit</button>
+    </form>
+    {% else %}
+    <span class="px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">Visit Completed</span>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Optometry + Past Eye Visits -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+    <div class="flex justify-between items-center">
+      <h3 class="text-sm font-bold">Today's Optometry Workup</h3>
+      <a href="{% url 'ophthalmology:optometry' apt.pk %}" class="text-primary font-semibold hover:underline">Open Optometry →</a>
+    </div>
+    {% if workup %}
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <div class="p-2.5 rounded bg-muted/30 border border-border">
+          <div class="font-bold text-[#28375C] dark:text-blue-300">Right Eye (OD)</div>
+          <div>UCVA: <strong>{{ workup.od_ucva|default:"—" }}</strong> | BCVA: <strong>{{ workup.od_bcva|default:"—" }}</strong></div>
+          <div>AR: {{ workup.od_ar_sph }} / {{ workup.od_ar_cyl }} x {{ workup.od_ar_axis }}</div>
+          <div>IOP: <strong>{{ workup.od_iop|default:"—" }} mmHg</strong></div>
+        </div>
+        <div class="p-2.5 rounded bg-muted/30 border border-border">
+          <div class="font-bold text-[#28375C] dark:text-blue-300">Left Eye (OS)</div>
+          <div>UCVA: <strong>{{ workup.os_ucva|default:"—" }}</strong> | BCVA: <strong>{{ workup.os_bcva|default:"—" }}</strong></div>
+          <div>AR: {{ workup.os_ar_sph }} / {{ workup.os_ar_cyl }} x {{ workup.os_ar_axis }}</div>
+          <div>IOP: <strong>{{ workup.os_iop|default:"—" }} mmHg</strong></div>
+        </div>
+      </div>
+    {% else %}
+      <p class="text-amber-600">Optometry pre-check has not been entered yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+    <h3 class="text-sm font-bold">Past Eye Visits & Ocular History</h3>
+    {% if patient.medical_profile.past_ocular_history %}
+      <div class="p-2 rounded bg-muted/30"><strong>Past Ocular History:</strong> {{ patient.medical_profile.past_ocular_history }}</div>
+    {% endif %}
+    <div class="max-h-28 overflow-y-auto space-y-1">
+      {% for pe in past_exams %}
+        <div class="border-l-2 border-primary pl-2">{{ pe.created_at|date:"d M Y" }}: <strong>{{ pe.diagnosis }}</strong></div>
+      {% empty %}
+        <div class="text-muted-foreground">No prior ophthalmologist exams recorded.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Clinical Exam Summary + Lists -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+  <div class="bg-card border border-border rounded-xl p-5 shadow-sm space-y-2">
+    <div class="flex justify-between items-center border-b border-border pb-2">
+      <h3 class="text-sm font-bold">Slit-Lamp Anterior Segment, Fundus & Diagnosis</h3>
+      <button type="button" onclick="openModal('eyeExamModal')" class="text-primary font-semibold hover:underline cursor-pointer">Edit</button>
+    </div>
+    <div><strong>Chief Complaint:</strong> {{ exam.chief_complaint|default:"—" }}</div>
+    <div class="grid grid-cols-2 gap-2 pt-1">
+      <div class="p-2 rounded bg-muted/20 border border-border"><strong>OD:</strong> Cornea: {{ exam.od_cornea }} | Lens: {{ exam.od_lens }} | Disc: {{ exam.od_fundus_disc|default:"—" }}</div>
+      <div class="p-2 rounded bg-muted/20 border border-border"><strong>OS:</strong> Cornea: {{ exam.os_cornea }} | Lens: {{ exam.os_lens }} | Disc: {{ exam.os_fundus_disc|default:"—" }}</div>
+    </div>
+    <div><strong>Diagnosis:</strong> {{ exam.diagnosis|default:"—" }}</div>
+    <div><strong>Advice / Plan:</strong> {{ exam.advice_plan|default:"—" }}</div>
+  </div>
+
+  <div class="space-y-4">
+    <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+      <div class="flex justify-between items-center"><h3 class="font-bold">Optical & Eye Medicine Prescriptions</h3></div>
+      {% for orx in optical_rxs %}
+        <div class="p-2.5 rounded-lg border border-border bg-muted/20 space-y-1">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <span><strong>{{ orx.rx_number }}</strong> (Optical — {{ orx.get_lens_type_display }})</span>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="openModal('eyeOpticalRxModal')" class="text-indigo-600 font-semibold hover:underline cursor-pointer">Edit</button>
+              <a href="{% url 'prescriptions:optical_rx_print' orx.pk %}" target="_blank" class="text-primary font-semibold hover:underline">Print</a>
+              {% if orx.order_status != 'DELIVERED' %}
+              <form method="post" class="inline" onsubmit="return confirm('Delete optical prescription {{ orx.rx_number }}?')">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="delete_optical_rx">
+                <input type="hidden" name="optical_rx_id" value="{{ orx.pk }}">
+                <button type="submit" class="text-rose-600 font-semibold hover:underline cursor-pointer">Delete</button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          <div class="text-[11px] font-mono text-muted-foreground">
+            OD: {{ orx.od_dist_sph|default:"—" }} / {{ orx.od_dist_cyl|default:"—" }} x {{ orx.od_dist_axis|default:"—" }} | OS: {{ orx.os_dist_sph|default:"—" }} / {{ orx.os_dist_cyl|default:"—" }} x {{ orx.os_dist_axis|default:"—" }}
+          </div>
+        </div>
+      {% endfor %}
+      {% for rx in med_rxs %}
+        <div class="p-2 rounded border border-border flex justify-between"><span><strong>{{ rx.rx_number }}</strong> (Drops/Med — {{ rx.items.count }} items)</span><a href="{% url 'prescriptions:rx_print' rx.pk %}" target="_blank" class="text-primary font-semibold hover:underline">Print</a></div>
+      {% endfor %}
+      {% if not optical_rxs and not med_rxs %}<p class="text-muted-foreground">No prescriptions issued for this visit yet.</p>{% endif %}
+    </div>
+
+    <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+      <h3 class="font-bold">Diagnostics & Surgeries</h3>
+      {% for dr in diagnostics %}
+        <div class="p-2 rounded border border-border">{{ dr.get_test_type_display }} ({{ dr.eye_side }}) {% if dr.iol_power %}• IOL: <strong>{{ dr.iol_power }}</strong>{% endif %}</div>
+      {% endfor %}
+      {% for sr in surgeries %}
+        <div class="p-2 rounded border border-border flex justify-between"><span><strong>{{ sr.procedure_name }} ({{ sr.eye_side }})</strong></span><span class="font-semibold">{{ sr.get_status_display }}</span></div>
+      {% endfor %}
+      {% if not diagnostics and not surgeries %}<p class="text-muted-foreground">No diagnostics or surgeries logged yet.</p>{% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- PERSISTENT MANUAL-CLOSE-ONLY POPUP MODALS -->
+<!-- 1. Eye Exam Modal -->
+<div id="eyeExamModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Slit-Lamp, Fundus & Clinical Diagnosis</h3>
+      <button type="button" onclick="closeModal('eyeExamModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="save_exam">
+      <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {% for field in exam_form %}
+          <div class="{% if field.name in 'chief_complaint,ocular_history,diagnosis,advice_plan' %}sm:col-span-2{% endif %}">{% include "components/_form_field.html" with field=field %}</div>
+        {% endfor %}
+        <label class="sm:col-span-2 inline-flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
+          <input type="checkbox" name="mark_completed" value="1" class="w-4 h-4 rounded text-primary" />
+          <span>Mark Eye Visit Completed</span>
+        </label>
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('eyeExamModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Save Eye Exam</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% include "ophthalmology/_optical_rx_modal.html" with modal_id="eyeOpticalRxModal" %}
+
+<!-- 3. Eye Drops / Medicine Rx Modal -->
+<div id="eyeMedRxModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Issue Eye Drops / Medicine Rx (Shared with Medical)</h3>
+      <button type="button" onclick="closeModal('eyeMedRxModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_med_rx">
+      <div class="p-5 max-h-[75vh] overflow-y-auto space-y-3">
+        <div id="eyeMedRows" class="space-y-2">
+          <div class="grid grid-cols-1 sm:grid-cols-6 gap-2">
+            <input type="text" name="med_name" placeholder="Eye Drop / Med" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+            <input type="text" name="med_dosage" placeholder="1 drop" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+            <select name="med_side" data-no-search class="h-8 px-1.5 rounded border border-input bg-background text-xs">
+              <option value="Both Eyes (OU)">OU (Both)</option><option value="Right Eye (OD)">OD (Right)</option><option value="Left Eye (OS)">OS (Left)</option><option value="Oral">Oral</option>
+            </select>
+            <input type="text" name="med_frequency" placeholder="QID / BD" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+            <input type="text" name="med_duration" placeholder="2 Weeks" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+          </div>
+        </div>
+        <button type="button" onclick="addEyeMedRow()" class="text-xs font-semibold text-primary hover:underline cursor-pointer">+ Add Eye Drop / Med</button>
+        <div><label class="block text-xs font-semibold mb-1">Notes</label><input type="text" name="rx_notes" placeholder="Optional taper instructions..." class="w-full h-9 px-3 rounded-md border border-input bg-background text-xs" /></div>
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('eyeMedRxModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Issue Eye Rx</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 4. Diagnostic Report Modal -->
+<div id="eyeDiagModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Biometry / OCT / Visual Field Report</h3>
+      <button type="button" onclick="closeModal('eyeDiagModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}<input type="hidden" name="action" value="add_diagnostic">
+      <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">{% for field in diag_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('eyeDiagModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Save Diagnostic</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 5. Eye Surgery / OT Modal -->
+<div id="eyeSurgeryModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Eye Surgery / Minor OT & IOL Record</h3>
+      <button type="button" onclick="closeModal('eyeSurgeryModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_surgery">
+      <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {% for field in surgery_form %}
+          <div class="{% if field.name in 'surgery_notes,push_to_billing,auto_schedule_postop' %}sm:col-span-2{% endif %}">{% include "components/_form_field.html" with field=field %}</div>
+        {% endfor %}
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('eyeSurgeryModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-emerald-600 text-white text-xs font-semibold cursor-pointer">Save Surgery & Sync Billing</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 6. Eye Recall Modal -->
+<div id="eyeFollowupModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Schedule Eye Follow-Up Recall</h3>
+      <button type="button" onclick="closeModal('eyeFollowupModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_followup">
+      <div class="p-5 space-y-3">{% for field in followup_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('eyeFollowupModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Queue Recall</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 7. Dental Cross-Referral Modal -->
+<div id="eyeReferralModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Refer Patient to Dental Hospital</h3>
+      <button type="button" onclick="closeModal('eyeReferralModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_referral">
+      <div class="p-5 space-y-3">{% for field in referral_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('eyeReferralModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Send Referral</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function addEyeMedRow() {
+  const row = document.createElement('div');
+  row.className = 'grid grid-cols-1 sm:grid-cols-6 gap-2';
+  row.innerHTML = `
+    <input type="text" name="med_name" placeholder="Eye Drop / Med" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+    <input type="text" name="med_dosage" placeholder="1 drop" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+    <select name="med_side" data-no-search class="h-8 px-1.5 rounded border border-input bg-background text-xs">
+      <option value="Both Eyes (OU)">OU (Both)</option><option value="Right Eye (OD)">OD (Right)</option><option value="Left Eye (OS)">OS (Left)</option><option value="Oral">Oral</option>
+    </select>
+    <input type="text" name="med_frequency" placeholder="QID / BD" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+    <input type="text" name="med_duration" placeholder="2 Weeks" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+  `;
+  document.getElementById('eyeMedRows').appendChild(row);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Cross-Department Referrals — {{ hospital_name }}{% endblock %}
+{% block page_title %}Internal Cross-Referrals (Dental ↔ Eye){% endblock %}
+
+{% block content %}
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex items-center gap-2.5">
+  <div class="w-48">
+    <select name="status" class="w-full h-9 text-xs">
+      <option value="ALL" {% if status_filter == 'ALL' %}selected{% endif %}>All Statuses</option>
+      {% for val, lbl in status_choices %}<option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Filter</button>
+</form>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4">Date</th>
+          <th class="py-3 px-4">Patient</th>
+          <th class="py-3 px-4">From → To</th>
+          <th class="py-3 px-4">Reason</th>
+          <th class="py-3 px-4">Priority</th>
+          <th class="py-3 px-4">Status</th>
+          <th class="py-3 px-4 text-right">Action</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for ref in page_obj %}
+        <tr class="hover:bg-muted/50">
+          <td class="py-3 px-4">{{ ref.created_at|date:"d M Y" }}</td>
+          <td class="py-3 px-4 font-semibold"><a href="{% url 'patients:patient_detail' ref.patient.pk %}" class="text-primary hover:underline">{{ ref.patient.full_name }}</a><div class="text-[10px] text-muted-foreground">{{ ref.patient.uhid }}</div></td>
+          <td class="py-3 px-4 font-medium">{{ ref.from_unit.name }} → <strong>{{ ref.to_unit.name }}</strong></td>
+          <td class="py-3 px-4">{{ ref.reason }}</td>
+          <td class="py-3 px-4 font-semibold">{{ ref.get_priority_display }}</td>
+          <td class="py-3 px-4"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ ref.status|status_badge_classes }}">{{ ref.get_status_display }}</span></td>
+          <td class="py-3 px-4 text-right">
+            {% if ref.status == 'PENDING' %}
+              <a href="{% url 'appointments:appointment_book' %}?patient={{ ref.patient.pk }}&referral={{ ref.pk }}&unit={{ ref.to_unit.pk }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded bg-primary text-primary-foreground font-semibold text-[11px]">Book Target Slot</a>
+            {% elif ref.booked_appointment %}
+              <span class="font-mono text-[11px]">{{ ref.booked_appointment.appointment_no }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="py-8 text-center text-muted-foreground">No cross-department referrals found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+{% endblock %}

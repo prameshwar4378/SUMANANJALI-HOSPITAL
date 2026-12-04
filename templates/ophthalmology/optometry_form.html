@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Optometry Workup — {{ patient.uhid }}{% endblock %}
+{% block page_title %}Optometry Pre-Check — {{ patient.full_name }} ({{ apt.token_number|default:apt.appointment_no }}){% endblock %}
+
+{% block content %}
+{% include "components/_safety_banner.html" with patient=patient %}
+
+<div class="bg-card border border-border rounded-xl p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap gap-2">
+    <button type="button" onclick="openModal('optometryEditModal')" class="h-8 px-3.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer shadow-sm">1. Edit Optometry Readings (VA / AR / IOP)</button>
+    <button type="button" onclick="openModal('optometryOpticalRxModal')" class="h-8 px-3.5 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 text-xs font-semibold cursor-pointer shadow-sm">
+      {% if existing_optical_rx %}2. Edit Optical Glass Rx ({{ existing_optical_rx.rx_number }}){% else %}2. + Issue Optical Glass Rx{% endif %}
+    </button>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{% url 'ophthalmology:queue' %}" class="h-8 inline-flex items-center px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">← Queue</a>
+    {% if apt.status == 'CHECKED_IN' or apt.status == 'OPTOMETRY' or apt.status == 'CALLED' %}
+    <form method="post" class="inline">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="ready_for_doctor">
+      <button type="submit" class="h-8 px-3.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer shadow-sm">✓ Forward to Eye Doctor</button>
+    </form>
+    {% endif %}
+    {% if request.user|has_feature:'eye.exam' %}
+      <a href="{% url 'ophthalmology:exam' apt.pk %}" class="text-xs font-semibold text-primary hover:underline">Open Eye Exam →</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if past_workups %}
+<details class="bg-card border border-border rounded-xl p-4 shadow-sm text-xs">
+  <summary class="font-bold cursor-pointer text-primary">Previous VA & IOP Readings ({{ past_workups|length }} visits)</summary>
+  <div class="mt-3 overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr><th class="py-2 px-3">Date</th><th class="py-2 px-3">OD UCVA/BCVA</th><th class="py-2 px-3">OS UCVA/BCVA</th><th class="py-2 px-3">OD IOP</th><th class="py-2 px-3">OS IOP</th></tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for pw in past_workups %}
+        <tr>
+          <td class="py-2 px-3">{{ pw.created_at|date:"d M Y" }}</td>
+          <td class="py-2 px-3 font-mono">{{ pw.od_ucva|default:"—" }} / {{ pw.od_bcva|default:"—" }}</td>
+          <td class="py-2 px-3 font-mono">{{ pw.os_ucva|default:"—" }} / {{ pw.os_bcva|default:"—" }}</td>
+          <td class="py-2 px-3 font-mono">{{ pw.od_iop|default:"—" }}</td>
+          <td class="py-2 px-3 font-mono">{{ pw.os_iop|default:"—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+{% endif %}
+
+<!-- Current Workup Summary -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+  <div class="lg:col-span-2 bg-card border border-border rounded-xl p-5 shadow-sm space-y-3">
+    <div class="flex justify-between items-center border-b border-border pb-2">
+      <h3 class="text-sm font-bold">Today's Visual Acuity, AR, Lensometry & IOP</h3>
+      <button type="button" onclick="openModal('optometryEditModal')" class="text-primary font-semibold hover:underline cursor-pointer">Edit</button>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="p-3 rounded-lg border border-border bg-muted/20 space-y-1">
+        <div class="font-bold text-[#28375C] dark:text-blue-300">Right Eye (OD)</div>
+        <div>UCVA: <strong>{{ form.instance.od_ucva|default:"—" }}</strong> | BCVA: <strong>{{ form.instance.od_bcva|default:"—" }}</strong> | Near: {{ form.instance.od_near_va|default:"—" }}</div>
+        <div>AR: {{ form.instance.od_ar_sph }} / {{ form.instance.od_ar_cyl }} x {{ form.instance.od_ar_axis }}</div>
+        <div>Current Glasses: {{ form.instance.od_pg_sph }} / {{ form.instance.od_pg_cyl }} x {{ form.instance.od_pg_axis }}</div>
+        <div>IOP: <strong>{{ form.instance.od_iop|default:"—" }} mmHg</strong></div>
+      </div>
+      <div class="p-3 rounded-lg border border-border bg-muted/20 space-y-1">
+        <div class="font-bold text-[#28375C] dark:text-blue-300">Left Eye (OS)</div>
+        <div>UCVA: <strong>{{ form.instance.os_ucva|default:"—" }}</strong> | BCVA: <strong>{{ form.instance.os_bcva|default:"—" }}</strong> | Near: {{ form.instance.os_near_va|default:"—" }}</div>
+        <div>AR: {{ form.instance.os_ar_sph }} / {{ form.instance.os_ar_cyl }} x {{ form.instance.os_ar_axis }}</div>
+        <div>Current Glasses: {{ form.instance.os_pg_sph }} / {{ form.instance.os_pg_cyl }} x {{ form.instance.os_pg_axis }}</div>
+        <div>IOP: <strong>{{ form.instance.os_iop|default:"—" }} mmHg</strong></div>
+      </div>
+    </div>
+    <div>BP: <strong>{{ form.instance.blood_pressure|default:"—" }}</strong> • RBS: <strong>{{ form.instance.rbs_mg_dl|default:"—" }}</strong> • Method: {{ form.instance.get_iop_method_display }}</div>
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-5 shadow-sm space-y-2.5">
+    <div class="flex justify-between items-center border-b border-border pb-2">
+      <h3 class="text-sm font-bold">Issued Optical Prescriptions</h3>
+      <button type="button" onclick="openModal('optometryOpticalRxModal')" class="text-indigo-600 font-semibold hover:underline cursor-pointer">
+        {% if existing_optical_rx %}Edit Rx{% else %}+ Issue Rx{% endif %}
+      </button>
+    </div>
+    {% for orx in optical_rxs %}
+      <div class="p-3 rounded-lg border border-border bg-muted/20 space-y-1.5">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <strong>{{ orx.rx_number }}</strong>
+            <span class="text-muted-foreground">({{ orx.get_lens_type_display }})</span>
+            <span class="ml-1 inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300">{{ orx.get_order_status_display }}</span>
+          </div>
+          <div class="flex items-center gap-2 whitespace-nowrap">
+            <button type="button" onclick="openModal('optometryOpticalRxModal')" class="text-indigo-600 font-semibold hover:underline cursor-pointer">Edit</button>
+            <a href="{% url 'prescriptions:optical_rx_print' orx.pk %}" target="_blank" class="text-primary font-semibold hover:underline">Print</a>
+            {% if orx.order_status != 'DELIVERED' %}
+            <form method="post" class="inline" onsubmit="return confirm('Delete optical prescription {{ orx.rx_number }}?')">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="delete_optical_rx">
+              <input type="hidden" name="optical_rx_id" value="{{ orx.pk }}">
+              <button type="submit" class="text-rose-600 font-semibold hover:underline cursor-pointer">Delete</button>
+            </form>
+            {% endif %}
+          </div>
+        </div>
+        <div class="text-[11px] font-mono text-foreground/90 space-y-0.5">
+          <div>OD: {{ orx.od_dist_sph|default:"—" }} / {{ orx.od_dist_cyl|default:"—" }} x {{ orx.od_dist_axis|default:"—" }} • ADD {{ orx.od_near_add|default:"—" }} • VA {{ orx.od_dist_va|default:"—" }}</div>
+          <div>OS: {{ orx.os_dist_sph|default:"—" }} / {{ orx.os_dist_cyl|default:"—" }} x {{ orx.os_dist_axis|default:"—" }} • ADD {{ orx.os_near_add|default:"—" }} • VA {{ orx.os_dist_va|default:"—" }}</div>
+        </div>
+        {% if orx.ipd_mm or orx.prism or orx.remarks %}
+          <div class="text-[11px] text-muted-foreground">
+            {% if orx.ipd_mm %}IPD: {{ orx.ipd_mm }}{% endif %}{% if orx.prism %} • Prism: {{ orx.prism }}{% endif %}{% if orx.remarks %} • {{ orx.remarks }}{% endif %}
+          </div>
+        {% endif %}
+      </div>
+    {% empty %}
+      <p class="text-muted-foreground">No optical Rx issued yet.</p>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Persistent Optometry Edit Modal -->
+<div id="optometryEditModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-4xl overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Optometry Workup (VA, AR, Lensometry, IOP & Vitals)</h3>
+      <button type="button" onclick="closeModal('optometryEditModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="save_optometry">
+      <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {% for field in form %}
+          <div class="{% if field.name == 'notes' %}sm:col-span-2 lg:col-span-4{% endif %}">{% include "components/_form_field.html" with field=field %}</div>
+        {% endfor %}
+        <label class="sm:col-span-2 lg:col-span-4 inline-flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
+          <input type="checkbox" name="forward_doctor" value="1" checked class="w-4 h-4 rounded text-primary" />
+          <span>Mark Pre-Check Ready for Ophthalmologist</span>
+        </label>
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('optometryEditModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Save Optometry Workup</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% include "ophthalmology/_optical_rx_modal.html" with modal_id="optometryOpticalRxModal" %}
+{% endblock %}

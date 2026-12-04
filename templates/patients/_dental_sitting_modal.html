@@ -1,0 +1,35 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <h3 class="text-sm font-bold text-foreground">Log Applied Treatment Sitting</h3>
+    <p class="text-[11px] text-muted-foreground">{{ patient.uhid }} — {{ patient.full_name }} • {{ plan.procedure_name }}{% if plan.tooth_numbers %} (Teeth: {{ plan.tooth_numbers }}){% endif %}</p>
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close (Esc)">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted" title="Close">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% url 'patients:dental_sitting_add' patient.pk plan.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-3 text-xs">
+    <div class="p-2.5 rounded-lg bg-muted/40 border border-border flex items-center justify-between">
+      <span>Progress: <strong>{{ plan.completed_sittings }} / {{ plan.total_sittings }} sittings completed</strong></span>
+      <span class="font-mono">Est. Cost: ₹{{ plan.estimated_cost }}</span>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>{% include "components/_form_field.html" with field=form.sitting_number %}</div>
+      <div>{% include "components/_form_field.html" with field=form.sitting_date %}</div>
+    </div>
+    <div>{% include "components/_form_field.html" with field=form.stage_notes %}</div>
+    <div>{% include "components/_form_field.html" with field=form.is_completed %}</div>
+  </div>
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold cursor-pointer shadow-sm">+ Save Sitting Log</button>
+  </div>
+</form>

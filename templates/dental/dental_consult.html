@@ -1,0 +1,450 @@
+{% extends "base.html" %}
+{% load static ui_tags %}
+{% block title %}Dental EMR — {{ patient.uhid }}{% endblock %}
+{% block page_title %}Dental Hospital EMR — {{ patient.full_name }} ({{ apt.token_number|default:apt.appointment_no }}){% endblock %}
+
+{% block content %}
+{% include "components/_safety_banner.html" with patient=patient %}
+
+<!-- Quick Clinical Action Toolbar -->
+<div class="bg-card border border-border rounded-xl p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-2">
+    <button type="button" onclick="openModal('dentalConsultModal')" class="h-8 px-3.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer shadow-sm">1. Oral Exam & Diagnosis</button>
+    <button type="button" onclick="openModal('dentalPlanModal')" class="h-8 px-3.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold cursor-pointer shadow-sm">2. + Treatment Plan</button>
+    <button type="button" onclick="openModal('dentalMedRxModal')" class="h-8 px-3.5 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer">3. + Issue Dental Rx</button>
+    <details class="relative">
+      <summary class="list-none inline-flex items-center h-8 px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer select-none">More Actions ▾</summary>
+      <div class="absolute left-0 mt-1.5 z-30 w-48 bg-popover border border-border rounded-xl shadow-xl p-1.5 space-y-1 text-xs">
+        <button type="button" onclick="this.closest('details').open=false;openModal('dentalLabModal')" class="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-muted font-medium cursor-pointer">+ Lab Order (Crown/Lab)</button>
+        <button type="button" onclick="this.closest('details').open=false;openModal('dentalScanModal')" class="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-muted font-medium cursor-pointer">+ Upload X-Ray / OPG</button>
+        <button type="button" onclick="this.closest('details').open=false;openModal('dentalFollowupModal')" class="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-muted font-medium cursor-pointer">+ Queue Recall Follow-Up</button>
+        <button type="button" onclick="this.closest('details').open=false;openModal('dentalReferralModal')" class="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-muted font-medium text-indigo-600 dark:text-indigo-400 cursor-pointer">+ Refer to Eye Hospital</button>
+      </div>
+    </details>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{% url 'dental:queue' %}" class="h-8 inline-flex items-center px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">← Queue</a>
+    {% if apt.status != 'COMPLETED' %}
+    <form method="post" class="inline">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="complete_visit">
+      <button type="submit" class="h-8 px-3.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer shadow-sm">✓ Finish Visit</button>
+    </form>
+    {% else %}
+    <span class="px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">Visit Completed</span>
+    {% endif %}
+  </div>
+</div>
+
+{% if previous_consults or patient.medical_profile.past_dental_history %}
+<details class="bg-card border border-border rounded-xl p-4 shadow-sm text-xs">
+  <summary class="font-bold cursor-pointer text-primary">Previous Dental History & Last Visit Notes ({{ previous_consults|length }} prior visits)</summary>
+  <div class="mt-3 space-y-2 border-t border-border pt-3">
+    {% if patient.medical_profile.past_dental_history %}
+      <div><strong>Past Dental History:</strong> {{ patient.medical_profile.past_dental_history }}</div>
+    {% endif %}
+    {% for pc in previous_consults %}
+      <div class="p-2.5 rounded-lg bg-muted/30 border border-border">
+        <div class="font-semibold">{{ pc.created_at|date:"d M Y" }} — {{ pc.dentist.display_name }}</div>
+        <div><strong>Complaint:</strong> {{ pc.chief_complaint }} | <strong>Diagnosis:</strong> {{ pc.diagnosis }}</div>
+      </div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
+<!-- Interactive Odontogram -->
+<div class="bg-card border border-border rounded-xl p-5 shadow-sm space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="text-sm font-bold">Interactive Odontogram (Click any tooth to tag condition)</h2>
+      <p class="text-[11px] text-muted-foreground">Adult (32) or Pediatric (20) FDI chart. Clicking a tooth opens the condition popup.</p>
+    </div>
+    <div class="flex items-center gap-1.5 text-xs">
+      <button type="button" data-odontogram-mode="adult" class="px-3 py-1 rounded-md font-semibold bg-primary text-primary-foreground cursor-pointer">Adult (32)</button>
+      <button type="button" data-odontogram-mode="pediatric" class="px-3 py-1 rounded-md font-semibold bg-muted text-foreground cursor-pointer">Pediatric (20)</button>
+      <button type="button" id="openBlankToothModalBtn" class="px-3 py-1 rounded-md font-semibold border border-input bg-background hover:bg-muted cursor-pointer">+ Tag Tooth</button>
+    </div>
+  </div>
+
+  <div id="adultOdontogram" class="space-y-2 overflow-x-auto pb-1">
+    <div class="flex items-center justify-center gap-1 min-w-[680px]">
+      {% for t in adult_rows.upper_right %}
+        {% with te=tooth_status_map|get_item:t %}{% include "dental/_tooth_btn.html" with t=t te=te %}{% endwith %}
+      {% endfor %}
+      <span class="px-2 text-muted-foreground font-bold">|</span>
+      {% for t in adult_rows.upper_left %}
+        {% with te=tooth_status_map|get_item:t %}{% include "dental/_tooth_btn.html" with t=t te=te %}{% endwith %}
+      {% endfor %}
+    </div>
+    <div class="flex items-center justify-center gap-1 min-w-[680px]">
+      {% for t in adult_rows.lower_right %}
+        {% with te=tooth_status_map|get_item:t %}{% include "dental/_tooth_btn.html" with t=t te=te %}{% endwith %}
+      {% endfor %}
+      <span class="px-2 text-muted-foreground font-bold">|</span>
+      {% for t in adult_rows.lower_left %}
+        {% with te=tooth_status_map|get_item:t %}{% include "dental/_tooth_btn.html" with t=t te=te %}{% endwith %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <div id="pediatricOdontogram" class="hidden space-y-2 overflow-x-auto pb-1">
+    <div class="flex items-center justify-center gap-1.5 min-w-[500px]">
+      {% for t in pediatric_rows.upper_right %}
+        {% with te=tooth_status_map|get_item:t %}{% include "dental/_tooth_btn.html" with t=t te=te %}{% endwith %}
+      {% endfor %}
+      <span class="px-2 text-muted-foreground font-bold">|</span>
+      {% for t in pediatric_rows.upper_left %}
+        {% with te=tooth_status_map|get_item:t %}{% include "dental/_tooth_btn.html" with t=t te=te %}{% endwith %}
+      {% endfor %}
+    </div>
+    <div class="flex items-center justify-center gap-1.5 min-w-[500px]">
+      {% for t in pediatric_rows.lower_right %}
+        {% with te=tooth_status_map|get_item:t %}{% include "dental/_tooth_btn.html" with t=t te=te %}{% endwith %}
+      {% endfor %}
+      <span class="px-2 text-muted-foreground font-bold">|</span>
+      {% for t in pediatric_rows.lower_left %}
+        {% with te=tooth_status_map|get_item:t %}{% include "dental/_tooth_btn.html" with t=t te=te %}{% endwith %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Saved Tagged Teeth Summary -->
+  <div class="pt-3 border-t border-border space-y-2 text-xs">
+    <div class="flex items-center justify-between">
+      <span class="font-bold text-foreground">Recorded Tooth Conditions ({{ tooth_entries_list|length }})</span>
+      <span class="text-[11px] text-muted-foreground">Click any tooth tile or "Edit" to view/update Surface &amp; Notes</span>
+    </div>
+    {% if tooth_entries_list %}
+    <div class="overflow-x-auto rounded-lg border border-border">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-muted/40 text-muted-foreground">
+          <tr>
+            <th class="py-1.5 px-3">Tooth #</th>
+            <th class="py-1.5 px-3">Condition</th>
+            <th class="py-1.5 px-3">Surface</th>
+            <th class="py-1.5 px-3">Clinical Notes</th>
+            <th class="py-1.5 px-3">Updated</th>
+            <th class="py-1.5 px-3 text-right">Edit</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for te in tooth_entries_list %}
+          <tr class="hover:bg-muted/30">
+            <td class="py-1.5 px-3 font-mono font-bold text-primary">#{{ te.tooth_number }}</td>
+            <td class="py-1.5 px-3 font-semibold">{{ te.get_condition_display }}</td>
+            <td class="py-1.5 px-3">{{ te.surface|default:"—" }}</td>
+            <td class="py-1.5 px-3 text-muted-foreground">{{ te.notes|default:"—" }}</td>
+            <td class="py-1.5 px-3 text-[11px] text-muted-foreground">{{ te.updated_at|date:"d M Y H:i" }}</td>
+            <td class="py-1.5 px-3 text-right">
+              <button type="button" data-edit-tooth="{{ te.tooth_number }}" class="text-primary font-semibold hover:underline cursor-pointer">Edit</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-[11px] text-muted-foreground">No tooth conditions tagged yet. Click any tooth number above to add one.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Clinical Summary Cards -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+  <div class="bg-card border border-border rounded-xl p-5 shadow-sm space-y-2.5">
+    <div class="flex justify-between items-center border-b border-border pb-2">
+      <h3 class="text-sm font-bold">Oral Examination & Diagnosis</h3>
+      <button type="button" onclick="openModal('dentalConsultModal')" class="text-primary font-semibold hover:underline cursor-pointer">Edit Notes</button>
+    </div>
+    <div><strong>Chief Complaint:</strong> {{ consultation.chief_complaint|default:"—" }}</div>
+    <div><strong>Intra-Oral / Extra-Oral:</strong> {{ consultation.intra_oral_exam|default:"—" }} {{ consultation.extra_oral_exam }}</div>
+    <div><strong>Periodontal:</strong> {{ consultation.get_periodontal_status_display }}</div>
+    <div><strong>Diagnosis:</strong> {{ consultation.diagnosis|default:"—" }}</div>
+    <div><strong>Treatment Notes:</strong> {{ consultation.treatment_notes|default:"—" }}</div>
+    <div><strong>Consent Signed:</strong> {{ consultation.consent_signed|yesno:"Yes,Pending" }}</div>
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-5 shadow-sm space-y-3">
+    <div class="flex justify-between items-center border-b border-border pb-2">
+      <h3 class="text-sm font-bold">Treatment Plans & Multi-Sitting Progress</h3>
+      <button type="button" onclick="openModal('dentalPlanModal')" class="text-emerald-600 font-semibold hover:underline cursor-pointer">+ Add Plan</button>
+    </div>
+    <div class="space-y-2.5 max-h-72 overflow-y-auto">
+      {% for tp in treatment_plans %}
+      <div class="p-3 rounded-lg border border-border bg-muted/20 space-y-1.5">
+        <div class="flex flex-wrap justify-between items-start gap-2">
+          <div class="min-w-0">
+            <a href="{% url 'dental:plan_detail' tp.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="font-bold text-foreground hover:text-primary hover:underline">
+              {{ tp.procedure_name }} {% if tp.tooth_numbers %}(#{{ tp.tooth_numbers }}){% endif %}
+            </a>
+            <div class="text-[11px] text-muted-foreground">
+              Est: ₹{{ tp.estimated_cost }} • Sittings: {{ tp.completed_sittings }}/{{ tp.total_sittings }}{% if tp.service_item %} • {{ tp.service_item.name }}{% endif %}
+            </div>
+            {% if tp.notes %}<div class="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">{{ tp.notes }}</div>{% endif %}
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ tp.status|status_badge_classes }}">{{ tp.get_status_display }}</span>
+            <a href="{% url 'dental:plan_detail' tp.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="px-2 py-0.5 rounded border border-input bg-background hover:bg-muted text-foreground font-semibold text-[11px]">Details</a>
+            <button type="button" onclick="openSittingModal('{{ tp.pk }}', '{{ tp.procedure_name|escapejs }}', '{{ tp.completed_sittings|add:1 }}')" class="text-primary font-semibold hover:underline cursor-pointer">+ Sitting</button>
+          </div>
+        </div>
+        {% for sit in tp.sittings.all %}
+          <div class="pl-2 border-l-2 border-primary text-[11px]">Sitting #{{ sit.sitting_number }} ({{ sit.sitting_date|date:"d M" }}): {{ sit.stage_notes }}</div>
+        {% endfor %}
+      </div>
+      {% empty %}
+      <p class="text-muted-foreground">No treatment plans recorded yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+    <div class="flex justify-between items-center"><h3 class="font-bold">Medicine Prescriptions</h3><button type="button" onclick="openModal('dentalMedRxModal')" class="text-primary font-semibold hover:underline cursor-pointer">+ Issue Rx</button></div>
+    {% for rx in med_rxs %}
+      <div class="p-2 rounded border border-border flex justify-between items-center">
+        <span><strong>{{ rx.rx_number }}</strong> ({{ rx.items.count }} items)</span>
+        <a href="{% url 'prescriptions:rx_print' rx.pk %}" target="_blank" class="text-primary font-semibold hover:underline">Print</a>
+      </div>
+    {% empty %}<p class="text-muted-foreground">No prescriptions yet.</p>{% endfor %}
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+    <div class="flex justify-between items-center"><h3 class="font-bold">Dental Lab Orders</h3><button type="button" onclick="openModal('dentalLabModal')" class="text-primary font-semibold hover:underline cursor-pointer">+ Add Lab Order</button></div>
+    {% for lo in lab_orders %}
+      <div class="p-2 rounded border border-border flex justify-between">
+        <span>{{ lo.prosthesis_type }} (#{{ lo.tooth_numbers }})</span>
+        <span class="font-semibold">{{ lo.get_status_display }}</span>
+      </div>
+    {% empty %}<p class="text-muted-foreground">No lab orders.</p>{% endfor %}
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+    <div class="flex justify-between items-center"><h3 class="font-bold">X-Ray / OPG / CBCT Scans</h3><button type="button" onclick="openModal('dentalScanModal')" class="text-primary font-semibold hover:underline cursor-pointer">+ Upload</button></div>
+    {% for att in attachments %}
+      <a href="{{ att.file.url }}" target="_blank" class="block text-primary hover:underline">{{ att.get_attachment_type_display }}: {{ att.title }}</a>
+    {% empty %}<p class="text-muted-foreground">No scans uploaded.</p>{% endfor %}
+  </div>
+</div>
+
+<!-- PERSISTENT MANUAL-CLOSE-ONLY POPUP MODALS -->
+<!-- 1. Tooth Condition Modal -->
+<div id="toothEntryModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if tooth_form.errors %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Tag Tooth Condition <span id="selectedToothLabel" class="text-primary"></span></h3>
+      <button type="button" onclick="closeModal('toothEntryModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="save_tooth">
+      <div class="p-5 space-y-3">
+        <div id="toothModalExistingInfo" class="hidden rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-[11px] font-semibold text-blue-700 dark:text-blue-300"></div>
+        {% for field in tooth_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('toothEntryModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Save Tooth Entry</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 2. Dental Consult Modal -->
+<div id="dentalConsultModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Oral Examination & Clinical Diagnosis</h3>
+      <button type="button" onclick="closeModal('dentalConsultModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="save_consult">
+      <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {% for field in consult_form %}
+          <div class="{% if field.name != 'extra_oral_exam' and field.name != 'periodontal_status' and field.name != 'consent_signed' %}sm:col-span-2{% endif %}">{% include "components/_form_field.html" with field=field %}</div>
+        {% endfor %}
+        <label class="sm:col-span-2 inline-flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
+          <input type="checkbox" name="mark_completed" value="1" class="w-4 h-4 rounded text-primary" />
+          <span>Mark Dental Visit Completed</span>
+        </label>
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('dentalConsultModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Save Consultation</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 3. Treatment Plan Modal -->
+<div id="dentalPlanModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-xl overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Add Dental Treatment Plan & Sync Billing</h3>
+      <button type="button" onclick="closeModal('dentalPlanModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_plan">
+      <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {% for field in plan_form %}
+          <div class="{% if field.name == 'notes' or field.name == 'push_to_billing' %}sm:col-span-2{% endif %}">{% include "components/_form_field.html" with field=field %}</div>
+        {% endfor %}
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('dentalPlanModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-emerald-600 text-white text-xs font-semibold cursor-pointer">Save Plan & Sync Billing</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 4. Log Sitting Modal -->
+<div id="dentalSittingModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold" id="sittingModalTitle">Log Procedure Sitting</h3>
+      <button type="button" onclick="closeModal('dentalSittingModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_sitting"><input type="hidden" name="plan_id" id="sittingPlanId">
+      <div class="p-5 space-y-3 text-xs">
+        <div><label class="block font-semibold mb-1">Sitting Number</label><input type="number" name="sitting_number" id="sittingNumInput" min="1" class="w-full h-9 px-3 rounded-md border border-input bg-background" /></div>
+        <div><label class="block font-semibold mb-1">Date</label><input type="date" name="sitting_date" value="{% now 'Y-m-d' %}" class="w-full h-9 px-3 rounded-md border border-input bg-background" /></div>
+        <div><label class="block font-semibold mb-1">Stage / Procedure Notes *</label><input type="text" name="stage_notes" required placeholder="e.g., Access Opening / BMP / Obturation" class="w-full h-9 px-3 rounded-md border border-input bg-background" /></div>
+        <input type="hidden" name="is_completed" value="on">
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('dentalSittingModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Save Sitting</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 5. Dental Medicine Rx Modal -->
+<div id="dentalMedRxModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Issue Dental Prescription (Shared with Medical)</h3>
+      <button type="button" onclick="closeModal('dentalMedRxModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_med_rx">
+      <div class="p-5 max-h-[75vh] overflow-y-auto space-y-3">
+        <div id="medRows" class="space-y-2">
+          <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
+            <input type="text" name="med_name" placeholder="Medicine (e.g. Amoxicillin)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+            <input type="text" name="med_dosage" placeholder="500 mg" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+            <input type="text" name="med_frequency" placeholder="1-0-1" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+            <input type="text" name="med_duration" placeholder="5 Days" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+            <input type="hidden" name="med_instructions" value="After food">
+          </div>
+        </div>
+        <button type="button" onclick="addMedRow()" class="text-xs font-semibold text-primary hover:underline cursor-pointer">+ Add Medicine Row</button>
+        <div><label class="block text-xs font-semibold mb-1">Prescription Notes</label><input type="text" name="rx_notes" placeholder="Optional instructions..." class="w-full h-9 px-3 rounded-md border border-input bg-background text-xs" /></div>
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('dentalMedRxModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Issue Dental Rx</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 6. Lab Order Modal -->
+<div id="dentalLabModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">New Dental Lab Order</h3>
+      <button type="button" onclick="closeModal('dentalLabModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_lab">
+      <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">{% for field in lab_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('dentalLabModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Create Lab Order</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 7. Scan Upload Modal -->
+<div id="dentalScanModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Upload X-Ray / OPG / CBCT</h3>
+      <button type="button" onclick="closeModal('dentalScanModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}<input type="hidden" name="action" value="add_attachment">
+      <div class="p-5 space-y-3">{% for field in attach_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('dentalScanModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Upload Scan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 8. Follow-Up Recall Modal -->
+<div id="dentalFollowupModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Schedule Dental Recall / Next Sitting</h3>
+      <button type="button" onclick="closeModal('dentalFollowupModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_followup">
+      <div class="p-5 space-y-3">{% for field in followup_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('dentalFollowupModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Queue Recall</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 9. Cross-Referral Modal -->
+<div id="dentalReferralModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Refer Patient to Eye Hospital</h3>
+      <button type="button" onclick="closeModal('dentalReferralModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="add_referral">
+      <div class="p-5 space-y-3">{% for field in referral_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('dentalReferralModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Send Referral</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/tooth-chart.js' %}"></script>
+<script>
+function openSittingModal(planId, title, nextNum) {
+  document.getElementById('sittingPlanId').value = planId;
+  document.getElementById('sittingModalTitle').textContent = 'Log Sitting — ' + title;
+  document.getElementById('sittingNumInput').value = nextNum;
+  openModal('dentalSittingModal');
+}
+function addMedRow() {
+  const row = document.createElement('div');
+  row.className = 'grid grid-cols-1 sm:grid-cols-5 gap-2';
+  row.innerHTML = `
+    <input type="text" name="med_name" placeholder="Medicine..." class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+    <input type="text" name="med_dosage" placeholder="Dosage" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+    <input type="text" name="med_frequency" placeholder="1-0-1" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+    <input type="text" name="med_duration" placeholder="5 Days" class="h-8 px-2 rounded border border-input bg-background text-xs" />
+    <input type="hidden" name="med_instructions" value="After food">
+  `;
+  document.getElementById('medRows').appendChild(row);
+}
+</script>
+{% endblock %}

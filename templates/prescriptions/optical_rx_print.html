@@ -1,0 +1,65 @@
+{% load static ui_tags %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ orx.rx_number }} — Optical Prescription</title>
+  {% include "components/_favicon.html" %}
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/print.css' %}">
+</head>
+<body class="bg-gray-100 p-6 text-gray-900">
+  <div class="max-w-2xl mx-auto mb-3 flex justify-end no-print">
+    <button onclick="window.print()" class="px-4 py-1.5 rounded bg-[#28375C] text-white text-xs font-semibold cursor-pointer">Print Optical Rx</button>
+  </div>
+  <div class="print-sheet max-w-2xl mx-auto bg-white border border-gray-300 rounded-lg p-6 space-y-4">
+    <div class="border-b-2 border-gray-800 pb-3 flex justify-between items-start gap-3">
+      <div class="flex items-start gap-3">
+        {% with eye_logo=eye_unit|effective_unit_logo:hospital_logo %}
+        {% with print_logo=optical_unit|effective_unit_logo:''|default:eye_logo %}
+          {% if print_logo %}
+            <img src="{{ print_logo }}" alt="{{ eye_unit.billing_title|default:hospital_name }}" class="h-12 w-12 rounded-lg object-contain border border-gray-200 bg-white p-0.5 shrink-0">
+          {% endif %}
+        {% endwith %}
+        {% endwith %}
+        <div>
+          <h1 class="text-lg font-extrabold uppercase text-[#28375C]">
+            {{ eye_unit.billing_title|default:hospital_name }} — OPTICAL PRESCRIPTION
+          </h1>
+          <div class="text-xs text-gray-600">
+            Valid at {{ optical_unit.billing_title|default:"Hospital Opticals" }}
+            {% with u_phone=eye_unit.phone|default:hospital_settings.phone %}{% if u_phone %} • {{ u_phone }}{% endif %}{% endwith %}
+          </div>
+        </div>
+      </div>
+      <div class="text-right text-xs">
+        <div class="font-mono font-bold">{{ orx.rx_number }}</div>
+        <div>Date: {{ orx.created_at|date:"d M Y" }}</div>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-2 text-xs bg-gray-50 p-3 rounded border border-gray-200">
+      <div><strong>Patient:</strong> {{ orx.patient.full_name }} ({{ orx.patient.uhid }})</div>
+      <div><strong>Age/Gender:</strong> {{ orx.patient.display_age }} / {{ orx.patient.get_gender_display }}</div>
+      <div><strong>Prescribed By:</strong> {{ orx.prescribed_by.display_name }}</div>
+      <div><strong>Lens Type:</strong> {{ orx.get_lens_type_display }} | <strong>IPD:</strong> {{ orx.ipd_mm|default:"—" }} mm</div>
+    </div>
+    <table class="w-full text-xs text-center border-collapse border border-gray-400">
+      <thead class="bg-[#28375C] text-white">
+        <tr><th class="py-2 px-3">Eye</th><th class="py-2 px-3">SPH</th><th class="py-2 px-3">CYL</th><th class="py-2 px-3">AXIS</th><th class="py-2 px-3">Dist VA</th><th class="py-2 px-3">Near ADD</th><th class="py-2 px-3">Near VA</th></tr>
+      </thead>
+      <tbody class="font-mono">
+        <tr class="border-b">
+          <td class="py-2.5 px-3 font-sans font-bold">Right Eye (OD)</td>
+          <td>{{ orx.od_dist_sph|default:"—" }}</td><td>{{ orx.od_dist_cyl|default:"—" }}</td><td>{{ orx.od_dist_axis|default:"—" }}</td><td>{{ orx.od_dist_va|default:"—" }}</td><td>{{ orx.od_near_add|default:"—" }}</td><td>{{ orx.od_near_va|default:"—" }}</td>
+        </tr>
+        <tr>
+          <td class="py-2.5 px-3 font-sans font-bold">Left Eye (OS)</td>
+          <td>{{ orx.os_dist_sph|default:"—" }}</td><td>{{ orx.os_dist_cyl|default:"—" }}</td><td>{{ orx.os_dist_axis|default:"—" }}</td><td>{{ orx.os_dist_va|default:"—" }}</td><td>{{ orx.os_near_add|default:"—" }}</td><td>{{ orx.os_near_va|default:"—" }}</td>
+        </tr>
+      </tbody>
+    </table>
+    {% if orx.prism or orx.remarks %}<div class="text-xs"><strong>Prism:</strong> {{ orx.prism|default:"—" }} | <strong>Remarks:</strong> {{ orx.remarks|default:"—" }}</div>{% endif %}
+    <div class="pt-8 text-right text-xs font-semibold">{{ orx.prescribed_by.display_name }}</div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,325 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Appointments & OPD Queue — {{ hospital_name }}{% endblock %}
+{% block page_title %}Appointments & Live OPD Queue{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">Live OPD stage queue, waiting-room monitor, patient safety alerts, and visit timeline.</p>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{% url 'appointments:token_queue' %}" class="inline-flex items-center rounded-md text-xs font-semibold border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 h-9 px-3.5">Waiting Token Queue</a>
+    <a href="{% url 'appointments:followup_list' %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">Follow-Up Recalls</a>
+    {% if request.user|has_feature:'appointments.schedules' %}
+      <a href="{% url 'appointments:schedule_list' %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">Doctor Schedules</a>
+    {% endif %}
+    {% if request.user|has_feature:'appointments.book' %}
+      <a href="{% url 'appointments:quick_walkin' %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 h-9 px-4 shadow-sm">+ Quick Token (Walk-In)</a>
+      <a href="{% url 'appointments:appointment_book' %}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">+ Scheduled Booking</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Management Clarity: Stage Funnel KPI Cards (Click to Filter Queue) -->
+<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+  <a href="?{% query_transform queue='ALL' page=1 %}" class="bg-card border {% if queue_tab == 'ALL' %}border-primary ring-1 ring-primary{% else %}border-border{% endif %} rounded-xl p-3 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Total Visits</div>
+    <div class="text-xl font-extrabold mt-0.5">{{ kpi.total }}</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5 truncate">
+      {% for uc in kpi.unit_counts %}{% if not forloop.first %} • {% endif %}{{ uc.code }}: {{ uc.count }}{% endfor %}
+    </div>
+  </a>
+
+  <a href="?{% query_transform queue='UPCOMING' page=1 %}" class="bg-card border {% if queue_tab == 'UPCOMING' %}border-primary ring-1 ring-primary{% else %}border-border{% endif %} rounded-xl p-3 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-semibold uppercase tracking-wide text-blue-600">Upcoming</div>
+    <div class="text-xl font-extrabold text-blue-600 mt-0.5">{{ kpi.upcoming }}</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5">Booked / Confirmed</div>
+  </a>
+
+  <a href="?{% query_transform queue='WAITING' page=1 %}" class="bg-card border {% if queue_tab == 'WAITING' %}border-amber-500 ring-1 ring-amber-500{% else %}border-border{% endif %} rounded-xl p-3 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-semibold uppercase tracking-wide text-amber-600">Waiting Now</div>
+    <div class="text-xl font-extrabold text-amber-600 mt-0.5">{{ kpi.waiting }}</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5">
+      {% if kpi.avg_wait is not None %}Avg wait: {{ kpi.avg_wait }}m{% else %}Checked-In / Pre-check{% endif %}
+    </div>
+  </a>
+
+  <a href="?{% query_transform queue='IN_CARE' page=1 %}" class="bg-card border {% if queue_tab == 'IN_CARE' %}border-indigo-500 ring-1 ring-indigo-500{% else %}border-border{% endif %} rounded-xl p-3 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-semibold uppercase tracking-wide text-indigo-600">With Doctor / Care</div>
+    <div class="text-xl font-extrabold text-indigo-600 mt-0.5">{{ kpi.in_care }}</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5">Consult / Procedure / Bill</div>
+  </a>
+
+  <a href="?{% query_transform queue='COMPLETED' page=1 %}" class="bg-card border {% if queue_tab == 'COMPLETED' %}border-emerald-500 ring-1 ring-emerald-500{% else %}border-border{% endif %} rounded-xl p-3 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-semibold uppercase tracking-wide text-emerald-600">Completed</div>
+    <div class="text-xl font-extrabold text-emerald-600 mt-0.5">{{ kpi.completed }}</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5">Finished Visits</div>
+  </a>
+
+  <a href="?{% query_transform queue='DROPPED' page=1 %}" class="bg-card border {% if queue_tab == 'DROPPED' %}border-rose-500 ring-1 ring-rose-500{% else %}border-border{% endif %} rounded-xl p-3 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-semibold uppercase tracking-wide text-rose-600">Missed / Cancelled</div>
+    <div class="text-xl font-extrabold text-rose-600 mt-0.5">{{ kpi.dropped }}</div>
+    <div class="text-[10px] text-muted-foreground mt-0.5">No-Show / Cancelled / Moved</div>
+  </a>
+</div>
+
+<!-- Filters Toolbar -->
+<form method="get" class="bg-card p-3.5 sm:p-4 rounded-xl border border-border shadow-sm space-y-3">
+  <input type="hidden" name="queue" value="{{ queue_tab }}">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+    <div class="relative flex items-center sm:col-span-2 lg:col-span-2">
+      <input type="text" name="q" value="{{ q }}" placeholder="Search Appt No, Token, UHID, Patient, Phone, Reason..." class="w-full pl-3 pr-8 h-9 text-xs rounded-md border border-input bg-background shadow-sm" />
+    </div>
+    <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+      <select name="unit" class="w-full h-9 bg-transparent text-xs font-medium">
+        <option value="ALL">All Departments</option>
+        {% for u in clinical_units %}
+          <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+      <select name="doctor" class="w-full h-9 bg-transparent text-xs font-medium">
+        <option value="ALL">All Doctors</option>
+        {% for doc in doctors %}
+          <option value="{{ doc.pk }}" {% if doctor_filter == doc.pk|stringformat:"s" %}selected{% endif %}>{{ doc.display_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+      <select name="status" class="w-full h-9 bg-transparent text-xs font-medium">
+        <option value="ALL">All Statuses</option>
+        {% for val, lbl in status_choices %}
+          <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ lbl }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-xs">
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="text-muted-foreground font-medium mr-1">Date:</span>
+      <input type="date" name="date" value="{{ date_filter }}" class="h-8 px-2.5 text-xs rounded-md border border-input bg-background" />
+      <label class="inline-flex items-center gap-1.5 cursor-pointer mx-1">
+        <input type="checkbox" name="all_dates" value="1" {% if show_all_dates %}checked{% endif %} class="w-3.5 h-3.5 rounded text-primary" />
+        <span>All Dates</span>
+      </label>
+      <a href="?{% query_transform date_range='today' all_dates='' page=1 %}" class="h-7 inline-flex items-center px-2.5 rounded-md border {% if date_range == 'today' or not date_range and not show_all_dates and date_filter == today|date:'Y-m-d' %}border-primary bg-primary/10 text-primary font-semibold{% else %}border-border bg-background text-muted-foreground hover:text-foreground{% endif %}">Today</a>
+      <a href="?{% query_transform date_range='tomorrow' all_dates='' page=1 %}" class="h-7 inline-flex items-center px-2.5 rounded-md border {% if date_range == 'tomorrow' %}border-primary bg-primary/10 text-primary font-semibold{% else %}border-border bg-background text-muted-foreground hover:text-foreground{% endif %}">Tomorrow</a>
+      <a href="?{% query_transform date_range='week' all_dates='' page=1 %}" class="h-7 inline-flex items-center px-2.5 rounded-md border {% if date_range == 'week' %}border-primary bg-primary/10 text-primary font-semibold{% else %}border-border bg-background text-muted-foreground hover:text-foreground{% endif %}">Next 7 Days</a>
+      <a href="?{% query_transform date_range='overdue' all_dates='' page=1 %}" class="h-7 inline-flex items-center px-2.5 rounded-md border {% if date_range == 'overdue' %}border-rose-500 bg-rose-500/10 text-rose-600 font-semibold{% else %}border-border bg-background text-muted-foreground hover:text-rose-600{% endif %}">Overdue Open</a>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="{% url 'appointments:appointment_list' %}" class="inline-flex items-center rounded-md text-xs font-medium h-8 px-2.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30">Reset</a>
+      <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3.5 cursor-pointer shadow-sm">Apply Filter</button>
+    </div>
+  </div>
+</form>
+
+<!-- Appointments Table -->
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 sm:px-6 bg-muted/20 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5">
+      <span class="text-sm font-semibold">Appointment Queue</span>
+      <span class="inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground bg-background">{{ page_obj.paginator.count }} records</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <form method="get" class="flex items-center gap-1.5 text-xs">
+        {% for k, v in request.GET.items %}{% if k != 'page_size' and k != 'page' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+        <label class="text-xs text-muted-foreground font-medium">Page Size:</label>
+        <select name="page_size" onchange="this.form.submit()" class="h-8 bg-background border border-input rounded-md px-2 text-xs font-medium">
+          <option value="10" {% if page_size == 10 %}selected{% endif %}>10 per page</option>
+          <option value="25" {% if page_size == 25 %}selected{% endif %}>25 per page</option>
+          <option value="50" {% if page_size == 50 %}selected{% endif %}>50 per page</option>
+        </select>
+      </form>
+      <button type="button" id="aptColsBtn" onclick="openModal('aptColsModal')" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-accent h-8 px-2.5 cursor-pointer shadow-sm">Columns</button>
+    </div>
+  </div>
+
+  <div class="relative w-full overflow-x-auto">
+    <table id="aptTable" class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="h-10 py-3 px-3 font-semibold col-token">Token</th>
+          <th class="h-10 py-3 px-3 font-semibold col-date">Date / Slot</th>
+          <th class="h-10 py-3 px-3 font-semibold col-patient">Patient</th>
+          <th class="h-10 py-3 px-3 font-semibold col-unit">Department</th>
+          <th class="h-10 py-3 px-3 font-semibold col-doctor">Doctor</th>
+          <th class="h-10 py-3 px-3 font-semibold col-type">Type / Reason</th>
+          <th class="h-10 py-3 px-3 font-semibold col-wait">Wait</th>
+          <th class="h-10 py-3 px-3 font-semibold col-status">Status</th>
+          <th class="h-10 py-3 px-3 font-semibold text-right col-actions">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for apt in page_obj %}
+        <tr class="hover:bg-muted/50">
+          <td class="py-3 px-3 font-mono font-bold col-token">
+            {{ apt.token_number|default:"—" }}
+            <div>
+              <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="text-[10px] font-semibold text-primary hover:underline">{{ apt.appointment_no }}</a>
+            </div>
+          </td>
+          <td class="py-3 px-3 whitespace-nowrap col-date">
+            <div class="font-medium">{{ apt.appointment_date|date:"d M Y" }}</div>
+            <div class="text-[11px] text-muted-foreground">{{ apt.slot_time|time:"h:i A"|default:"Walk-in" }}</div>
+          </td>
+          <td class="py-3 px-3 col-patient">
+            <a href="{% url 'patients:patient_detail' apt.patient.pk %}" class="font-semibold text-primary hover:underline">{{ apt.patient.full_name }}</a>
+            <div class="text-[11px] text-muted-foreground">{{ apt.patient.uhid }} • {{ apt.patient.phone }}</div>
+            {% if apt.patient.active_allergies or apt.patient.medical_profile.safety_flags %}
+            <div class="flex flex-wrap gap-1 mt-1">
+              {% for al in apt.patient.active_allergies %}
+                <span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-rose-600 text-white">{{ al.allergen_name }}</span>
+              {% endfor %}
+              {% for f in apt.patient.medical_profile.safety_flags %}
+                <span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-amber-500/20 text-amber-800 dark:text-amber-300">{{ f }}</span>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </td>
+          <td class="py-3 px-3 font-medium col-unit">{{ apt.billing_unit.name }}</td>
+          <td class="py-3 px-3 col-doctor">{{ apt.doctor.display_name }}</td>
+          <td class="py-3 px-3 col-type">
+            <div class="flex flex-wrap items-center gap-1">
+              <span>{{ apt.get_appointment_type_display }}</span>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-muted text-muted-foreground">{{ apt.get_source_display }}</span>
+              {% if apt.rescheduled_from %}
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300">Rescheduled</span>
+              {% endif %}
+            </div>
+            {% if apt.chief_reason %}<div class="text-[10px] text-muted-foreground">{{ apt.chief_reason }}</div>{% endif %}
+          </td>
+          <td class="py-3 px-3 font-mono col-wait">
+            {% if apt.live_wait_minutes is not None %}
+              <span class="{% if apt.is_actively_waiting and apt.live_wait_minutes >= 20 %}px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 font-bold{% elif apt.is_actively_waiting %}text-amber-600 font-bold{% endif %}">
+                {{ apt.live_wait_minutes }}m{% if apt.is_actively_waiting %} live{% endif %}
+              </span>
+            {% else %}—{% endif %}
+          </td>
+          <td class="py-3 px-3 col-status">
+            <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ apt.status|status_badge_classes }}">{{ apt.get_status_display }}</span>
+          </td>
+          <td class="py-3 px-3 text-right whitespace-nowrap space-x-1.5 col-actions">
+            <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="px-2 py-1 rounded border border-input bg-background hover:bg-muted text-[11px] font-semibold">Timeline</a>
+
+            {% if apt.status in 'BOOKED,CONFIRMED' %}
+              <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}" class="inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="CHECK_IN">
+                <button type="submit" class="px-2 py-1 rounded bg-primary text-primary-foreground font-semibold text-[11px] cursor-pointer">Check-In</button>
+              </form>
+            {% elif apt.status in 'CHECKED_IN,OPTOMETRY' %}
+              <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}" class="inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="CALL">
+                <button type="submit" class="px-2 py-1 rounded bg-amber-600 text-white font-semibold text-[11px] cursor-pointer">Call</button>
+              </form>
+            {% elif apt.status == 'CALLED' %}
+              <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}" class="inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="IN_CONSULT">
+                <button type="submit" class="px-2 py-1 rounded bg-emerald-600 text-white font-semibold text-[11px] cursor-pointer">Enter Office</button>
+              </form>
+            {% endif %}
+
+            {% if apt.billing_unit.code == 'DENTAL' and request.user|has_feature:'dental.clinical' and request.user|can_access_unit:'DENTAL' and apt.status != 'CANCELLED' %}
+              <a href="{% url 'dental:consult' apt.pk %}" class="px-2 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Dental EMR</a>
+            {% endif %}
+
+            {% if apt.billing_unit.code == 'EYE' and request.user|can_access_unit:'EYE' and apt.status != 'CANCELLED' %}
+              {% if request.user|has_feature:'eye.optometry' or request.user|has_feature:'eye.exam' %}
+                <a href="{% url 'ophthalmology:optometry' apt.pk %}" class="px-2 py-1 rounded bg-sky-600 text-white font-semibold text-[11px]">Optometry</a>
+              {% endif %}
+              {% if request.user|has_feature:'eye.exam' %}
+                <a href="{% url 'ophthalmology:exam' apt.pk %}" class="px-2 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Eye Exam</a>
+              {% endif %}
+            {% endif %}
+
+            {% if apt.status not in 'COMPLETED,CANCELLED,RESCHEDULED,NO_SHOW' and request.user|has_feature:'appointments.book' %}
+              <a href="{% url 'appointments:appointment_reschedule' apt.pk %}" data-modal-form data-modal-size="lg" class="text-primary font-semibold hover:underline">Reschedule</a>
+              <button type="button" onclick="openAptReasonModal('{{ apt.pk }}', '{{ apt.appointment_no|escapejs }}', 'NO_SHOW')" class="text-amber-600 font-semibold hover:underline cursor-pointer">No-Show</button>
+              <button type="button" onclick="openAptReasonModal('{{ apt.pk }}', '{{ apt.appointment_no|escapejs }}', 'CANCEL')" class="text-rose-600 font-semibold hover:underline cursor-pointer">Cancel</button>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" class="py-8 text-center text-muted-foreground">No appointments found for selected filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+
+{% include "components/_column_modal.html" with modal_id="aptColsModal" table_id="aptTable" %}
+
+<!-- Reason Capture Modal for Cancel / No-Show (Close via X, Cancel, or Esc) -->
+<div id="aptStatusReasonModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold" id="aptReasonModalTitle">Update Appointment Status</h3>
+      <button type="button" onclick="closeModal('aptStatusReasonModal')" class="p-1 text-muted-foreground hover:text-foreground cursor-pointer" title="Close (Esc)">✕</button>
+    </div>
+    <form method="post" id="aptReasonModalForm" class="p-5 space-y-3">
+      {% csrf_token %}
+      <input type="hidden" name="action" id="aptReasonAction">
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <div class="space-y-1.5">
+        <label class="block text-xs font-semibold">Reason / Remarks (Recommended for Audit & Analytics)</label>
+        <input type="text" name="reason" id="aptReasonInput" placeholder="e.g., Patient requested cancellation, unreachable by phone..." class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal('aptStatusReasonModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" id="aptReasonSubmitBtn" class="h-9 px-4 rounded-md bg-rose-600 text-white text-xs font-semibold cursor-pointer">Confirm</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function openAptReasonModal(aptId, aptNo, action) {
+  const form = document.getElementById('aptReasonModalForm');
+  const actionInput = document.getElementById('aptReasonAction');
+  const titleEl = document.getElementById('aptReasonModalTitle');
+  const submitBtn = document.getElementById('aptReasonSubmitBtn');
+  const reasonInp = document.getElementById('aptReasonInput');
+  form.action = `/appointments/${aptId}/status/`;
+  actionInput.value = action;
+  reasonInp.value = '';
+  if (action === 'NO_SHOW') {
+    titleEl.textContent = `Mark No-Show — ${aptNo}`;
+    submitBtn.className = 'h-9 px-4 rounded-md bg-amber-600 text-white text-xs font-semibold cursor-pointer';
+    submitBtn.textContent = 'Confirm No-Show';
+  } else {
+    titleEl.textContent = `Cancel Appointment — ${aptNo}`;
+    submitBtn.className = 'h-9 px-4 rounded-md bg-rose-600 text-white text-xs font-semibold cursor-pointer';
+    submitBtn.textContent = 'Confirm Cancel';
+  }
+  openModal('aptStatusReasonModal');
+  setTimeout(() => reasonInp.focus(), 40);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  initTableColumnManager({
+    tableId: 'aptTable',
+    storageKey: 'hms_cols_appointments',
+    modalId: 'aptColsModal',
+    countLabelId: 'aptColsBtn',
+    columns: [
+      { id: 'token', label: 'Token / Appt No', required: true },
+      { id: 'date', label: 'Date / Slot', required: true },
+      { id: 'patient', label: 'Patient', required: true },
+      { id: 'unit', label: 'Department' },
+      { id: 'doctor', label: 'Doctor' },
+      { id: 'type', label: 'Type / Reason' },
+      { id: 'wait', label: 'Wait Time' },
+      { id: 'status', label: 'Status' },
+      { id: 'actions', label: 'Actions', required: true }
+    ]
+  });
+});
+</script>
+{% endblock %}

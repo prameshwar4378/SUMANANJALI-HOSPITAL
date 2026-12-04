@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}My Profile — {{ hospital_name }}{% endblock %}
+{% block page_title %}My Profile, Unit Scope & Feature Permissions{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-5xl">
+  <div class="bg-card border border-border rounded-xl p-5 shadow-sm space-y-4">
+    <h2 class="text-sm font-bold text-foreground">Account & Access Summary</h2>
+    <dl class="grid grid-cols-2 gap-3 text-xs">
+      <div><dt class="text-muted-foreground">Name</dt><dd class="font-semibold">{{ request.user.display_name }}</dd></div>
+      <div><dt class="text-muted-foreground">Username</dt><dd class="font-mono">{{ request.user.username }}</dd></div>
+      <div><dt class="text-muted-foreground">Title / Role</dt><dd><span class="inline-flex px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">{{ request.user.get_role_display }}</span></dd></div>
+      <div><dt class="text-muted-foreground">Qualification</dt><dd>{{ request.user.qualification|default:"—" }}</dd></div>
+      <div><dt class="text-muted-foreground">Reg No.</dt><dd>{{ request.user.registration_number|default:"—" }}</dd></div>
+      <div><dt class="text-muted-foreground">Unit Scope</dt><dd>{% if request.user.is_full_developer %}All Units (Developer){% else %}{% for u in request.user.accessible_billing_units %}{{ u.name }}{% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}{% endif %}</dd></div>
+    </dl>
+
+    <div class="border-t border-border pt-3 space-y-2">
+      <div class="text-xs font-bold">Granted Features ({{ active_feature_labels|length }})</div>
+      <div class="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
+        {% for fl in active_feature_labels %}
+          <span class="px-2 py-0.5 rounded bg-muted text-[11px] font-medium">{{ fl }}</span>
+        {% empty %}
+          <span class="text-xs text-muted-foreground">No features granted yet.</span>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-5 shadow-sm space-y-4 h-fit">
+    <h2 class="text-sm font-bold text-foreground">Change Password</h2>
+    <form method="post" class="space-y-3">
+      {% csrf_token %}
+      {% for field in pw_form %}
+        {% include "components/_form_field.html" with field=field %}
+      {% endfor %}
+      <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 cursor-pointer">Update Password</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

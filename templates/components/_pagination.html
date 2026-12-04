@@ -1,0 +1,64 @@
+{% load ui_tags %}
+{% if page_obj.paginator.count > 0 %}
+<div class="p-3.5 bg-muted/20 border-t border-border flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs text-muted-foreground">
+  <div class="flex items-center gap-1.5 text-xs">
+    <span>Showing</span>
+    <strong class="text-foreground font-semibold">{{ page_obj.start_index }}–{{ page_obj.end_index }}</strong>
+    <span>of</span>
+    <strong class="text-foreground font-semibold">{{ page_obj.paginator.count }}</strong>
+    <span>records</span>
+    <span class="text-muted-foreground/60">•</span>
+    <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if page_obj.has_previous %}
+      <a href="?{% query_transform page=1 %}" class="inline-flex items-center justify-center h-8 w-8 rounded-md border border-input bg-background hover:bg-muted text-foreground transition-colors" title="First">«</a>
+      <a href="?{% query_transform page=page_obj.previous_page_number %}" class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-input bg-background hover:bg-muted text-foreground transition-colors">Prev</a>
+    {% else %}
+      <span class="inline-flex items-center justify-center h-8 w-8 rounded-md border border-input bg-background text-muted-foreground opacity-40 cursor-not-allowed">«</span>
+      <span class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-input bg-background text-muted-foreground opacity-40 cursor-not-allowed">Prev</span>
+    {% endif %}
+
+    <div class="hidden sm:flex items-center gap-1">
+      {% for num in page_obj.paginator.page_range %}
+        {% if num == page_obj.number %}
+          <span class="inline-flex items-center justify-center h-8 min-w-[2rem] px-2 text-xs font-bold rounded-md bg-primary text-primary-foreground shadow-sm">{{ num }}</span>
+        {% elif num >= page_obj.number|add:'-2' and num <= page_obj.number|add:'2' or num == 1 or num == page_obj.paginator.num_pages %}
+          <a href="?{% query_transform page=num %}" class="inline-flex items-center justify-center h-8 min-w-[2rem] px-2 text-xs font-medium rounded-md border border-input bg-background hover:bg-muted text-foreground transition-colors">{{ num }}</a>
+        {% elif num == page_obj.number|add:'-3' or num == page_obj.number|add:'3' %}
+          <span class="px-1.5 text-muted-foreground select-none">…</span>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    {% if page_obj.has_next %}
+      <a href="?{% query_transform page=page_obj.next_page_number %}" class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-input bg-background hover:bg-muted text-foreground transition-colors">Next</a>
+      <a href="?{% query_transform page=page_obj.paginator.num_pages %}" class="inline-flex items-center justify-center h-8 w-8 rounded-md border border-input bg-background hover:bg-muted text-foreground transition-colors" title="Last">»</a>
+    {% else %}
+      <span class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-input bg-background text-muted-foreground opacity-40 cursor-not-allowed">Next</span>
+      <span class="inline-flex items-center justify-center h-8 w-8 rounded-md border border-input bg-background text-muted-foreground opacity-40 cursor-not-allowed">»</span>
+    {% endif %}
+
+    <form method="get" class="flex items-center gap-1 pl-1 ml-1 border-l border-border">
+      {% for k, v in request.GET.items %}
+        {% if k != 'page' %}
+          <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {% endif %}
+      {% endfor %}
+      <span class="text-[11px] text-muted-foreground whitespace-nowrap hidden lg:inline">Go to:</span>
+      <input
+        type="number"
+        name="page"
+        min="1"
+        max="{{ page_obj.paginator.num_pages }}"
+        value="{{ page_obj.number }}"
+        class="h-8 w-14 text-center text-xs font-mono rounded-md border border-input bg-background px-1 focus:outline-none focus:ring-1 focus:ring-primary shadow-sm"
+      />
+      <button type="submit" class="h-8 px-2 text-xs font-medium rounded-md border border-input bg-background hover:bg-muted text-foreground transition-colors cursor-pointer">
+        Go
+      </button>
+    </form>
+  </div>
+</div>
+{% endif %}

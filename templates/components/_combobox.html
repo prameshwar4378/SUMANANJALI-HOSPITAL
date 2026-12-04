@@ -1,0 +1,33 @@
+<div class="relative" data-combobox data-endpoint="{{ endpoint }}">
+  <input type="hidden" name="{{ field_name }}" value="{{ initial_value|default:'' }}" data-combobox-value {% if required %}required{% endif %}>
+  <div class="relative flex items-center">
+    <svg class="w-3.5 h-3.5 absolute left-3 text-muted-foreground pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="11" cy="11" r="8"></circle>
+      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+    </svg>
+    <input
+      type="text"
+      value="{{ initial_label|default:'' }}"
+      placeholder="{{ placeholder|default:'Search and select...' }}"
+      autocomplete="off"
+      data-combobox-input
+      class="flex h-9 w-full rounded-md border border-input bg-background pl-9 pr-16 py-1 text-xs font-medium shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus:border-primary"
+    />
+    <div class="absolute right-2 flex items-center gap-1">
+      <button type="button" data-combobox-clear class="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer" title="Clear">
+        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+      <button type="button" data-combobox-toggle class="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer" title="Toggle">
+        <svg data-combobox-chevron class="w-3.5 h-3.5 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      </button>
+    </div>
+  </div>
+
+  <div data-combobox-menu class="hidden absolute left-0 right-0 top-full mt-1 z-50 bg-popover text-popover-foreground border border-border rounded-xl shadow-xl overflow-hidden animate-in fade-in-50 zoom-in-95">
+    <div data-combobox-list class="p-1.5 max-h-60 overflow-y-auto space-y-0.5 text-xs"></div>
+    <div class="px-3 py-1.5 bg-muted/40 border-t border-border flex items-center justify-between text-[10px] text-muted-foreground">
+      <span>Type to filter records</span>
+      <span data-combobox-count class="font-mono text-[9px]">0 available</span>
+    </div>
+  </div>
+</div>

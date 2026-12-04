@@ -1,0 +1,27 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground">{% if is_create %}New Service Tariff Item{% else %}Edit Service: {{ service.name }}{% endif %}</h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% if is_create %}{% url 'billing:service_create' %}{% else %}{% url 'billing:service_edit' service.pk %}{% endif %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      {% for field in form %}
+        {% include "components/_form_field.html" with field=field %}
+      {% endfor %}
+    </div>
+  </div>
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Save Service</button>
+  </div>
+</form>

@@ -1,0 +1,1129 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}{{ patient.uhid }} — {{ patient.full_name }}{% endblock %}
+{% block page_title %}360° Patient History & Profile{% endblock %}
+
+{% block content %}
+{% include "components/_safety_banner.html" with patient=patient hide_profile_link=True %}
+
+<!-- Patient Identity, Demographics & Quick Action Bar -->
+<div class="bg-card border border-border rounded-xl p-4 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1.5 text-xs text-muted-foreground flex-1">
+    <div>
+      <span class="font-semibold text-foreground/80">Contact:</span>
+      <span class="text-foreground font-medium">{{ patient.phone }}</span>
+      {% if patient.alt_phone %}<span class="text-muted-foreground"> / {{ patient.alt_phone }}</span>{% endif %}
+      {% if patient.email %}<span class="block text-[11px]">{{ patient.email }}</span>{% endif %}
+      {% if shared_phone_patients %}
+        <div class="text-[11px] mt-1">
+          <span class="text-muted-foreground font-semibold">Same Mobile ({{ shared_phone_patients|length }}):</span>
+          {% for sp in shared_phone_patients %}
+            <a href="{% url 'patients:patient_detail' sp.pk %}" class="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 font-semibold hover:underline mr-1">{{ sp.full_name }} ({{ sp.uhid }})</a>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+    <div>
+      <span class="font-semibold text-foreground/80">Location & DOB:</span>
+      <span>{{ patient.city|default:"City —" }}{% if patient.date_of_birth %} • DOB: {{ patient.date_of_birth|date:"d M Y" }}{% endif %}</span>
+      {% if patient.address %}<span class="block text-[11px] truncate max-w-xs" title="{{ patient.address }}">{{ patient.address }}</span>{% endif %}
+    </div>
+    <div>
+      <span class="font-semibold text-foreground/80">Emergency / Household:</span>
+      <span class="text-foreground">{{ patient.emergency_contact_name|default:"—" }}</span>{% if patient.emergency_contact_phone %} ({{ patient.emergency_contact_phone }}){% endif %}
+      {% if patient.family_head %}
+        <div class="text-[11px]">Family Head: <a href="{% url 'patients:patient_detail' patient.family_head.pk %}" class="text-primary font-semibold hover:underline">{{ patient.family_head.full_name }} ({{ patient.family_relation }})</a></div>
+      {% elif family_members %}
+        <div class="text-[11px]">Household:
+          {% for fm in family_members %}
+            <a href="{% url 'patients:patient_detail' fm.pk %}" class="text-primary font-semibold hover:underline">{{ fm.full_name }}</a>{% if not forloop.last %}, {% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2 shrink-0">
+    <a href="{% url 'patients:patient_info' patient.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold border border-input bg-background hover:bg-muted h-8 px-3">View Details</a>
+    {% if request.user|has_feature:'patients.manage' %}
+      <a href="{% url 'patients:patient_edit' patient.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold border border-primary/40 text-primary hover:bg-primary/10 h-8 px-3">Edit / Update</a>
+    {% endif %}
+    {% if request.user|has_feature:'appointments.book' %}
+      <a href="{% url 'appointments:quick_walkin' %}?patient={{ patient.pk }}&next={% url 'patients:patient_detail' patient.pk %}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 h-8 px-3 shadow-sm">+ Quick Token</a>
+      <a href="{% url 'appointments:appointment_book' %}?patient={{ patient.pk }}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3.5 shadow-sm">+ Book Appointment</a>
+    {% endif %}
+    {% if can_open_invoice_modal %}
+      <a href="{% url 'billing:invoice_create' %}?patient={{ patient.pk }}&next={{ next_billing_tab_url|urlencode }}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold border border-primary/40 text-primary hover:bg-primary/10 h-8 px-3">+ New Invoice</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- At-a-Glance Clinical & Care Snapshot Strip -->
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+  <!-- Card 1: Last Visit & Outcome -->
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm flex flex-col justify-between gap-2">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Last Visit & Treatment</span>
+      {% if last_visit %}
+        <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ last_visit.status|status_badge_classes }}">{{ last_visit.get_status_display }}</span>
+      {% endif %}
+    </div>
+    {% if last_visit %}
+      <div class="space-y-1">
+        <div class="font-bold text-foreground">{{ last_visit.appointment_date|date:"d M Y" }} • {{ last_visit.billing_unit.name }}</div>
+        <div class="text-[11px] text-muted-foreground">{{ last_visit.doctor.display_name }}{% if last_visit.token_number %} • Token <span class="font-mono font-semibold text-foreground">{{ last_visit.token_number }}</span>{% endif %}</div>
+        {% if last_visit.clinical_diagnosis %}
+          <div class="text-[11px] text-foreground line-clamp-2"><strong>Dx:</strong> {{ last_visit.clinical_diagnosis }}</div>
+        {% endif %}
+        {% if last_visit.clinical_treatment %}
+          <div class="text-[11px] text-emerald-700 dark:text-emerald-300 line-clamp-2"><strong>Applied:</strong> {{ last_visit.clinical_treatment }}</div>
+        {% elif last_visit.chief_reason %}
+          <div class="text-[11px] text-muted-foreground line-clamp-1">Reason: {{ last_visit.chief_reason }}</div>
+        {% endif %}
+      </div>
+      <div class="pt-1 border-t border-border flex items-center justify-between gap-2 text-[11px]">
+        <a href="{% url 'appointments:appointment_detail' last_visit.pk %}" data-modal-form data-modal-size="lg" class="font-semibold text-primary hover:underline">Visit Detail</a>
+        {% if last_visit.emr_url %}
+          <a href="{{ last_visit.emr_url }}" class="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">{{ last_visit.emr_label }} →</a>
+        {% endif %}
+      </div>
+    {% else %}
+      <div class="text-muted-foreground py-2">No clinical visits recorded yet.</div>
+    {% endif %}
+  </div>
+
+  <!-- Card 2: Today Queue / Next Appointment & Recalls -->
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm flex flex-col justify-between gap-2">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Today / Next Visit</span>
+      {% if today_or_next_visit and today_or_next_visit.token_number %}
+        <span class="px-2 py-0.5 rounded-md bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-mono font-bold text-[10px]">{{ today_or_next_visit.token_number }}</span>
+      {% endif %}
+    </div>
+    {% if today_or_next_visit %}
+      <div class="space-y-1">
+        <div class="font-bold text-foreground">{{ today_or_next_visit.appointment_date|date:"d M Y" }} • {{ today_or_next_visit.slot_time|time:"h:i A"|default:"Walk-in" }}</div>
+        <div class="text-[11px] text-muted-foreground">{{ today_or_next_visit.billing_unit.name }} • {{ today_or_next_visit.doctor.display_name }}</div>
+        <div class="flex items-center gap-1.5 pt-0.5">
+          <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ today_or_next_visit.status|status_badge_classes }}">{{ today_or_next_visit.get_status_display }}</span>
+          {% if today_or_next_visit.live_wait_minutes is not None %}
+            <span class="text-[10px] font-semibold text-amber-600 dark:text-amber-300">Wait {{ today_or_next_visit.live_wait_minutes }}m</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="pt-1 border-t border-border flex items-center justify-between gap-2 text-[11px]">
+        <a href="{% url 'appointments:appointment_detail' today_or_next_visit.pk %}" data-modal-form data-modal-size="lg" class="font-semibold text-primary hover:underline">Manage Queue / Visit</a>
+        {% if today_or_next_visit.emr_url %}
+          <a href="{{ today_or_next_visit.emr_url }}" class="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">Open EMR →</a>
+        {% endif %}
+      </div>
+    {% else %}
+      <div class="space-y-1 py-1">
+        <div class="text-muted-foreground">No upcoming visit scheduled.</div>
+        {% if pending_followups %}
+          <div class="text-[11px] font-semibold text-amber-600 dark:text-amber-300">{{ pending_followups|length }} pending follow-up recall{{ pending_followups|length|pluralize }}</div>
+        {% endif %}
+      </div>
+      <div class="pt-1 border-t border-border flex items-center justify-between text-[11px]">
+        <button type="button" data-switch-tab="tab-appointments" class="font-semibold text-primary hover:underline cursor-pointer">View Recalls & Visits →</button>
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Card 3: Active Ongoing Treatments -->
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm flex flex-col justify-between gap-2">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Ongoing Care & Procedures</span>
+      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {% if active_care_count %}bg-blue-500/15 text-blue-700 dark:text-blue-300{% else %}bg-muted text-muted-foreground{% endif %}">{{ active_care_count }} active</span>
+    </div>
+    <div class="space-y-1 text-[11px]">
+      {% if active_dental_plans %}
+        <div class="flex items-center justify-between">
+          <span class="truncate text-foreground font-medium">Dental: {{ active_dental_plans.0.procedure_name }} ({{ active_dental_plans.0.completed_sittings }}/{{ active_dental_plans.0.total_sittings }})</span>
+          <button type="button" data-switch-tab="tab-dental" class="text-primary font-semibold hover:underline shrink-0 ml-2 cursor-pointer">Manage</button>
+        </div>
+      {% endif %}
+      {% if active_dental_labs %}
+        <div class="flex items-center justify-between">
+          <span class="truncate text-foreground">Lab Orders Open: <strong>{{ active_dental_labs|length }}</strong></span>
+          <button type="button" data-switch-tab="tab-dental" class="text-primary font-semibold hover:underline shrink-0 ml-2 cursor-pointer">Track</button>
+        </div>
+      {% endif %}
+      {% if active_eye_surgeries %}
+        <div class="flex items-center justify-between">
+          <span class="truncate text-foreground font-medium">Eye OT: {{ active_eye_surgeries.0.procedure_name }} ({{ active_eye_surgeries.0.eye_side }})</span>
+          <button type="button" data-switch-tab="tab-eye" class="text-primary font-semibold hover:underline shrink-0 ml-2 cursor-pointer">Manage</button>
+        </div>
+      {% endif %}
+      {% if pending_referrals %}
+        <div class="flex items-center justify-between">
+          <span class="truncate text-amber-700 dark:text-amber-300 font-medium">Cross-Referrals Pending: {{ pending_referrals|length }}</span>
+          <button type="button" data-switch-tab="tab-rx" class="text-primary font-semibold hover:underline shrink-0 ml-2 cursor-pointer">Book</button>
+        </div>
+      {% endif %}
+      {% if not active_care_count %}
+        <div class="text-muted-foreground py-1">No active multi-sitting plans, lab orders, or planned surgeries.</div>
+      {% endif %}
+    </div>
+    <div class="pt-1 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
+      <span>Follow-up Recalls Due: <strong class="text-foreground">{{ pending_followups|length }}</strong></span>
+    </div>
+  </div>
+
+  <!-- Card 4: Visits Breakdown & Billing Summary -->
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm flex flex-col justify-between gap-2">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Visits & Billing Summary</span>
+      <span class="font-mono font-bold text-foreground">{{ appointments|length }} visits</span>
+    </div>
+    <div class="space-y-1">
+      <div class="text-[11px] text-muted-foreground">Dental: <strong class="text-foreground">{{ dental_visits_count }}</strong> • Eye: <strong class="text-foreground">{{ eye_visits_count }}</strong></div>
+      {% if billing_summary %}
+        <div class="flex items-center justify-between pt-0.5 text-[11px]">
+          <span>Invoiced: <strong class="font-mono text-foreground">₹{{ billing_summary.total_billed }}</strong></span>
+          <span class="text-muted-foreground">Paid: <strong class="font-mono text-emerald-600 dark:text-emerald-400">₹{{ billing_summary.total_paid }}</strong></span>
+        </div>
+        <div class="flex items-center justify-between text-[11px]">
+          <span>Invoice Due: <strong class="font-mono {% if billing_summary.total_due > 0 %}text-rose-600 dark:text-rose-400{% else %}text-emerald-600 dark:text-emerald-400{% endif %}">₹{{ billing_summary.total_due }}</strong></span>
+          {% if billing_summary.pending_orders_count %}
+            <span class="font-semibold text-amber-700 dark:text-amber-300" title="Not yet converted to an invoice">Unbilled Orders: ₹{{ billing_summary.pending_orders_total }}</span>
+          {% endif %}
+        </div>
+        {% if billing_summary.pending_orders_count %}
+          <div class="text-[10px] text-muted-foreground truncate">
+            Pending Bill: {{ pending_orders.0.billing_unit.name }} — {{ pending_orders.0.description }}
+          </div>
+        {% endif %}
+      {% endif %}
+    </div>
+    <div class="pt-1 border-t border-border flex items-center justify-between text-[11px]">
+      {% if billing_summary %}
+        <button type="button" data-switch-tab="tab-billing" class="font-semibold text-primary hover:underline cursor-pointer">Open Billing Ledger →</button>
+      {% else %}
+        <span class="text-muted-foreground">Registered {{ patient.created_at|date:"d M Y" }}</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Navigation Tabs -->
+<div class="flex flex-wrap gap-1.5 border-b border-border pb-2 text-xs" id="patientTabs">
+  <button type="button" data-tab="tab-medical" class="tab-btn px-3 py-1.5 rounded-md cursor-pointer {% if active_tab == 'tab-medical' %}font-semibold bg-primary text-primary-foreground{% else %}font-medium bg-muted text-foreground hover:bg-muted/80{% endif %}">Overview & Medical Safety</button>
+  <button type="button" data-tab="tab-appointments" class="tab-btn px-3 py-1.5 rounded-md cursor-pointer {% if active_tab == 'tab-appointments' %}font-semibold bg-primary text-primary-foreground{% else %}font-medium bg-muted text-foreground hover:bg-muted/80{% endif %}">Visits & Recalls ({{ appointments|length }})</button>
+  {% if dental_consultations is not None or dental_labs is not None %}
+    <button type="button" data-tab="tab-dental" class="tab-btn px-3 py-1.5 rounded-md cursor-pointer {% if active_tab == 'tab-dental' %}font-semibold bg-primary text-primary-foreground{% else %}font-medium bg-muted text-foreground hover:bg-muted/80{% endif %}">Dental Treatments & Chart ({% if dental_plans is not None %}{{ dental_plans|length }} plans{% else %}{{ dental_labs|length }} labs{% endif %})</button>
+  {% endif %}
+  {% if eye_exams is not None %}
+    <button type="button" data-tab="tab-eye" class="tab-btn px-3 py-1.5 rounded-md cursor-pointer {% if active_tab == 'tab-eye' %}font-semibold bg-primary text-primary-foreground{% else %}font-medium bg-muted text-foreground hover:bg-muted/80{% endif %}">Eye History, VA/IOP & Surgeries ({{ eye_exams|length }})</button>
+  {% endif %}
+  {% if medicine_rxs is not None or optical_rxs is not None or cross_referrals is not None %}
+    <button type="button" data-tab="tab-rx" class="tab-btn px-3 py-1.5 rounded-md cursor-pointer {% if active_tab == 'tab-rx' %}font-semibold bg-primary text-primary-foreground{% else %}font-medium bg-muted text-foreground hover:bg-muted/80{% endif %}">Prescriptions & Referrals</button>
+  {% endif %}
+  {% if billing_summary %}
+    <button type="button" data-tab="tab-billing" class="tab-btn px-3 py-1.5 rounded-md cursor-pointer {% if active_tab == 'tab-billing' %}font-semibold bg-primary text-primary-foreground{% else %}font-medium bg-muted text-foreground hover:bg-muted/80{% endif %}">Billing & Orders ({{ invoices|length|default:0 }})</button>
+  {% endif %}
+</div>
+
+<!-- TAB 1: Overview, Recent Care Timeline & Medical Safety -->
+<div id="tab-medical" class="tab-panel {% if active_tab != 'tab-medical' %}hidden {% endif %}grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <div class="lg:col-span-2 space-y-4">
+    <!-- Recent Visits & Applied Treatment Timeline -->
+    <div class="bg-card border border-border rounded-xl p-5 shadow-sm space-y-3">
+      <div class="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+        <div>
+          <h3 class="text-sm font-bold text-foreground">Recent Visits & Applied Care Timeline</h3>
+          <p class="text-[11px] text-muted-foreground">Chronological history across hospital units with diagnosis & treatments applied.</p>
+        </div>
+        <button type="button" data-switch-tab="tab-appointments" class="text-xs font-semibold text-primary hover:underline cursor-pointer">All {{ appointments|length }} Visits →</button>
+      </div>
+      <div class="space-y-2.5 text-xs">
+        {% for apt in recent_appointments %}
+        <div class="p-3 rounded-lg border border-border bg-muted/15 space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-bold text-foreground">{{ apt.appointment_date|date:"d M Y" }}</span>
+              <span class="px-2 py-0.5 rounded bg-muted font-semibold text-[11px]">{{ apt.billing_unit.name }}</span>
+              <span class="text-muted-foreground">{{ apt.doctor.display_name }}</span>
+              {% if apt.token_number %}<span class="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">{{ apt.token_number }}</span>{% endif %}
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ apt.status|status_badge_classes }}">{{ apt.get_status_display }}</span>
+              <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="text-[11px] font-semibold text-primary hover:underline">Detail</a>
+              {% if apt.emr_url %}
+                <a href="{{ apt.emr_url }}" class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">{{ apt.emr_label }} →</a>
+              {% endif %}
+            </div>
+          </div>
+          {% if apt.chief_reason or apt.clinical_diagnosis or apt.clinical_treatment %}
+            <div class="text-[11px] space-y-0.5 pt-1 border-t border-border/60">
+              {% if apt.chief_reason %}<div><strong class="text-muted-foreground">Reason:</strong> {{ apt.chief_reason }}</div>{% endif %}
+              {% if apt.clinical_diagnosis %}<div><strong class="text-muted-foreground">Diagnosis:</strong> {{ apt.clinical_diagnosis }}</div>{% endif %}
+              {% if apt.clinical_treatment %}<div class="text-emerald-700 dark:text-emerald-300"><strong>Applied Care:</strong> {{ apt.clinical_treatment }}</div>{% endif %}
+            </div>
+          {% endif %}
+        </div>
+        {% empty %}
+        <div class="text-muted-foreground py-3">No visits recorded for this patient yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Structured Medical History -->
+    <div class="bg-card border border-border rounded-xl p-5 shadow-sm space-y-4">
+      <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
+        <h3 class="text-sm font-bold text-foreground">Structured Medical, Medication & Past Specialty History</h3>
+        {% if request.user|has_feature:'patients.medical_history' %}
+        <a href="{% url 'patients:medical_profile_edit' patient.pk %}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3.5 shadow-sm">Edit Medical History</a>
+        {% endif %}
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div class="p-3 rounded-lg border border-border bg-muted/20 space-y-1">
+          <div class="font-bold text-muted-foreground uppercase text-[10px]">Systemic Conditions</div>
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            {% for flag in profile.safety_flags %}
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">{{ flag }}</span>
+            {% empty %}
+              <span class="text-muted-foreground">None reported</span>
+            {% endfor %}
+          </div>
+          {% if profile.other_conditions %}<p class="pt-1 text-foreground">{{ profile.other_conditions }}</p>{% endif %}
+        </div>
+
+        <div class="p-3 rounded-lg border border-border bg-muted/20 space-y-1">
+          <div class="font-bold text-muted-foreground uppercase text-[10px]">Current Medications & Habits</div>
+          <p>{{ profile.current_medications|default:"No regular medications recorded." }}</p>
+          {% if profile.habits %}<p class="text-[11px] text-muted-foreground">Habits: {{ profile.habits }}</p>{% endif %}
+        </div>
+
+        <div class="p-3 rounded-lg border border-border bg-muted/20 space-y-1">
+          <div class="font-bold text-muted-foreground uppercase text-[10px]">Past Dental History</div>
+          <p>{{ profile.past_dental_history|default:"No past dental history recorded." }}</p>
+        </div>
+
+        <div class="p-3 rounded-lg border border-border bg-muted/20 space-y-1">
+          <div class="font-bold text-muted-foreground uppercase text-[10px]">Past Ocular / Eye History</div>
+          <p>{{ profile.past_ocular_history|default:"No past ocular history recorded." }}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="space-y-4">
+    <!-- Customer Registration & Demographic Details Card -->
+    <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2.5 text-xs">
+      <div class="flex items-center justify-between gap-2 border-b border-border pb-2">
+        <h3 class="text-sm font-bold text-foreground">Customer &amp; Registration Details</h3>
+        <div class="flex items-center gap-2">
+          <a href="{% url 'patients:patient_info' patient.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="text-[11px] font-semibold text-foreground hover:text-primary hover:underline">Full View</a>
+          {% if request.user|has_feature:'patients.manage' %}
+            <a href="{% url 'patients:patient_edit' patient.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="text-[11px] font-semibold text-primary hover:underline">Edit / Update</a>
+          {% endif %}
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+        <div>
+          <div class="text-[10px] font-semibold uppercase text-muted-foreground">Mobile Number</div>
+          <div class="font-mono font-bold text-foreground">{{ patient.phone|default:"—" }}</div>
+        </div>
+        <div>
+          <div class="text-[10px] font-semibold uppercase text-muted-foreground">Alt Phone / Email</div>
+          <div class="font-medium text-foreground truncate" title="{{ patient.alt_phone }}{% if patient.email %} • {{ patient.email }}{% endif %}">
+            {{ patient.alt_phone|default:"—" }}{% if patient.email %} • {{ patient.email }}{% endif %}
+          </div>
+        </div>
+        <div>
+          <div class="text-[10px] font-semibold uppercase text-muted-foreground">Date of Birth &amp; Age</div>
+          <div class="font-medium text-foreground">{% if patient.date_of_birth %}{{ patient.date_of_birth|date:"d M Y" }} • {% endif %}{{ patient.display_age }}</div>
+        </div>
+        <div>
+          <div class="text-[10px] font-semibold uppercase text-muted-foreground">Gender / Blood Group</div>
+          <div class="font-medium text-foreground">{{ patient.get_gender_display }}{% if patient.blood_group %} • {{ patient.blood_group }}{% endif %}</div>
+        </div>
+        <div class="col-span-2">
+          <div class="text-[10px] font-semibold uppercase text-muted-foreground">Full Address &amp; City</div>
+          <div class="font-medium text-foreground whitespace-pre-line">
+            {% if patient.address %}{{ patient.address }}{% if patient.city %} — {{ patient.city }}{% endif %}{% elif patient.city %}{{ patient.city }}{% else %}—{% endif %}
+          </div>
+        </div>
+        <div>
+          <div class="text-[10px] font-semibold uppercase text-muted-foreground">Emergency Contact</div>
+          <div class="font-medium text-foreground">{{ patient.emergency_contact_name|default:"—" }}{% if patient.emergency_contact_phone %} ({{ patient.emergency_contact_phone }}){% endif %}</div>
+        </div>
+        <div>
+          <div class="text-[10px] font-semibold uppercase text-muted-foreground">Household / Registered</div>
+          <div class="font-medium text-foreground">{{ patient.family_relation|default:"Self" }} • {{ patient.created_at|date:"d M Y" }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Allergies Box -->
+    <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-sm font-bold text-foreground">Drug & Material Allergies</h3>
+        {% if request.user|has_feature:'patients.medical_history' %}
+        <a href="{% url 'patients:allergy_add' patient.pk %}" data-modal-form data-modal-size="sm" class="inline-flex items-center rounded-md text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 h-7 px-2.5 shadow-sm">+ Add Allergy</a>
+        {% endif %}
+      </div>
+      <div class="space-y-2 text-xs">
+        {% for al in patient.allergies.all %}
+        <div class="p-2.5 rounded-lg border border-border flex items-start justify-between gap-2 {% if not al.is_active %}opacity-50{% endif %}">
+          <div>
+            <div class="font-semibold">{{ al.allergen_name }} <span class="inline-flex px-1.5 py-0.5 rounded-full text-[10px] border {{ al.severity|status_badge_classes }}">{{ al.get_severity_display }}</span></div>
+            <div class="text-[11px] text-muted-foreground">{{ al.get_category_display }}{% if al.reaction_notes %} — {{ al.reaction_notes }}{% endif %}</div>
+          </div>
+          {% if request.user|has_feature:'patients.medical_history' %}
+          <form method="post" action="{% url 'patients:allergy_toggle' patient.pk al.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-medical">
+            <button type="submit" class="text-[11px] font-semibold text-primary hover:underline cursor-pointer">{% if al.is_active %}Deactivate{% else %}Restore{% endif %}</button>
+          </form>
+          {% endif %}
+        </div>
+        {% empty %}
+        <div class="text-muted-foreground">No allergies recorded.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- History Revision Log -->
+    <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+      <h3 class="text-sm font-bold text-foreground">Medical History Audit Log</h3>
+      <div class="space-y-2 max-h-64 overflow-y-auto text-xs">
+        {% for hl in history_logs %}
+        <div class="border-l-2 border-primary pl-2.5 py-0.5">
+          <div class="font-semibold">{{ hl.summary }}</div>
+          <div class="text-[10px] text-muted-foreground">{{ hl.created_at|date:"d M Y H:i" }} • {{ hl.changed_by|default:"System" }}</div>
+        </div>
+        {% empty %}
+        <div class="text-muted-foreground">No revisions logged yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TAB 2: Visits, Appointments & Follow-Ups -->
+<div id="tab-appointments" class="tab-panel {% if active_tab != 'tab-appointments' %}hidden {% endif %}space-y-4">
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border flex flex-wrap items-center justify-between gap-2">
+      <span class="font-semibold text-sm">Appointment & Clinical Visit History</span>
+      {% if request.user|has_feature:'appointments.book' %}
+        <div class="flex gap-2">
+          <a href="{% url 'appointments:quick_walkin' %}?patient={{ patient.pk }}&next={% url 'patients:patient_detail' patient.pk %}?tab=tab-appointments" data-modal-form data-modal-size="lg" class="text-xs font-semibold text-emerald-600 hover:underline">+ Quick Walk-In Token</a>
+          <a href="{% url 'appointments:appointment_book' %}?patient={{ patient.pk }}" data-modal-form data-modal-size="xl" class="text-xs font-semibold text-primary hover:underline">+ Schedule Visit</a>
+        </div>
+      {% endif %}
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr>
+            <th class="py-2.5 px-3">Appt No & Date</th>
+            <th class="py-2.5 px-3">Unit / Doctor</th>
+            <th class="py-2.5 px-3">Token / Wait</th>
+            <th class="py-2.5 px-3">Chief Reason & Clinical Outcome</th>
+            <th class="py-2.5 px-3">Status</th>
+            <th class="py-2.5 px-3 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for apt in appointments %}
+          <tr class="hover:bg-muted/50">
+            <td class="py-2.5 px-3">
+              <div class="font-mono font-semibold">{{ apt.appointment_no }}</div>
+              <div class="text-[11px] text-muted-foreground">{{ apt.appointment_date|date:"d M Y" }} • {{ apt.slot_time|time:"h:i A"|default:"Walk-in" }}</div>
+            </td>
+            <td class="py-2.5 px-3">
+              <div class="font-medium">{{ apt.billing_unit.name }}</div>
+              <div class="text-[11px] text-muted-foreground">{{ apt.doctor.display_name }} • {{ apt.get_appointment_type_display }}</div>
+            </td>
+            <td class="py-2.5 px-3">
+              <span class="font-mono font-bold">{{ apt.token_number|default:"—" }}</span>
+              <div class="text-[10px] text-muted-foreground">{% if apt.wait_minutes is not None %}Wait {{ apt.wait_minutes }}m{% elif apt.live_wait_minutes is not None %}Waiting {{ apt.live_wait_minutes }}m{% else %}—{% endif %}</div>
+            </td>
+            <td class="py-2.5 px-3 max-w-md space-y-0.5">
+              {% if apt.chief_reason %}<div class="text-foreground">{{ apt.chief_reason }}</div>{% endif %}
+              {% if apt.clinical_diagnosis %}<div class="text-[11px]"><strong>Dx:</strong> {{ apt.clinical_diagnosis }}</div>{% endif %}
+              {% if apt.clinical_treatment %}<div class="text-[11px] text-emerald-700 dark:text-emerald-300"><strong>Applied:</strong> {{ apt.clinical_treatment }}</div>{% endif %}
+              {% if not apt.chief_reason and not apt.clinical_diagnosis and not apt.clinical_treatment %}<span class="text-muted-foreground">—</span>{% endif %}
+            </td>
+            <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ apt.status|status_badge_classes }}">{{ apt.get_status_display }}</span></td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
+              <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="font-semibold text-primary hover:underline">Detail</a>
+              {% if apt.optometry_url %}
+                <a href="{{ apt.optometry_url }}" class="font-semibold text-sky-600 dark:text-sky-400 hover:underline">Optom</a>
+              {% endif %}
+              {% if apt.emr_url %}
+                <a href="{{ apt.emr_url }}" class="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">{{ apt.emr_label }}</a>
+              {% endif %}
+              {% if request.user|has_feature:'appointments.book' and apt.status in 'BOOKED,CONFIRMED,CHECKED_IN' %}
+                <a href="{% url 'appointments:appointment_reschedule' apt.pk %}" data-modal-form data-modal-size="lg" class="font-semibold text-amber-600 hover:underline">Resched</a>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="py-6 text-center text-muted-foreground">No appointments yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border font-semibold text-sm">Follow-Up & Recall Schedule</div>
+    <div class="divide-y divide-border text-xs">
+      {% for fu in followups %}
+      <div class="p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="space-y-0.5">
+          <div>
+            <span class="font-semibold">{{ fu.recommended_date|date:"d M Y" }}</span> — {{ fu.billing_unit.name }}: <strong>{{ fu.purpose }}</strong> ({{ fu.doctor.display_name }})
+          </div>
+          {% if fu.notes %}<div class="text-[11px] text-muted-foreground">{{ fu.notes }}</div>{% endif %}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ fu.status|status_badge_classes }}">{{ fu.get_status_display }}</span>
+          {% if fu.status == 'PENDING' %}
+            {% if request.user|has_feature:'appointments.book' %}
+              <a href="{% url 'appointments:appointment_book' %}?followup={{ fu.pk }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded bg-primary text-primary-foreground text-[11px] font-semibold hover:bg-primary/90">+ Book Recall</a>
+            {% endif %}
+            {% if request.user|has_feature:'appointments.view' or request.user|has_feature:'appointments.book' or request.user|has_feature:'dental.clinical' or request.user|has_feature:'eye.exam' %}
+              <form method="post" action="{% url 'appointments:followup_status' fu.pk %}" class="inline">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-appointments">
+                <button type="submit" name="status" value="COMPLETED" class="px-2 py-1 rounded border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-500/10 cursor-pointer">Done</button>
+                <button type="submit" name="status" value="CANCELLED" class="px-2 py-1 rounded border border-rose-500/30 text-rose-600 text-[11px] font-semibold hover:bg-rose-500/10 cursor-pointer">Cancel</button>
+              </form>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <div class="p-4 text-muted-foreground">No follow-up recalls scheduled.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- TAB 3: Dental History & Applied Treatments -->
+{% if dental_consultations is not None or dental_labs is not None %}
+<div id="tab-dental" class="tab-panel {% if active_tab != 'tab-dental' %}hidden {% endif %}space-y-4">
+  {% if dental_consultations is not None %}
+  <!-- Odontogram Summary -->
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2.5">
+    <h3 class="text-sm font-bold">Cumulative Tooth Conditions (Odontogram Summary)</h3>
+    <div class="flex flex-wrap gap-2 text-xs">
+      {% for te in tooth_latest %}
+        <span class="px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 space-x-1">
+          <strong class="font-mono">#{{ te.tooth_number }}</strong>: <span class="font-semibold">{{ te.get_condition_display }}</span>{% if te.surface %} <span class="text-muted-foreground">({{ te.surface }})</span>{% endif %}{% if te.notes %} <span class="text-[11px] text-muted-foreground">— {{ te.notes }}</span>{% endif %}
+        </span>
+      {% empty %}
+        <span class="text-muted-foreground">No tooth chart entries recorded yet.</span>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Multi-Sitting Treatment Plans & Sitting Logs -->
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 class="text-sm font-bold">Multi-Sitting Dental Treatment Plans & Applied Sittings</h3>
+      <span class="text-[11px] text-muted-foreground">{{ dental_plans|length }} total plans</span>
+    </div>
+    <div class="space-y-3">
+      {% for tp in dental_plans %}
+      <div class="p-3.5 rounded-xl border border-border bg-muted/15 space-y-2.5 text-xs">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="space-y-0.5">
+            <div class="font-bold text-sm text-foreground">
+              {{ tp.procedure_name }}
+              {% if tp.tooth_numbers %}<span class="text-xs font-mono text-primary">(Teeth: {{ tp.tooth_numbers }})</span>{% endif %}
+            </div>
+            <div class="text-[11px] text-muted-foreground">
+              Est. Cost: <strong class="font-mono text-foreground">₹{{ tp.estimated_cost }}</strong> • Progress: <strong class="text-foreground">{{ tp.completed_sittings }}/{{ tp.total_sittings }} sittings</strong> ({{ tp.progress_pct }}%)
+            </div>
+            {% if tp.notes %}<div class="text-[11px] text-foreground pt-0.5">{{ tp.notes }}</div>{% endif %}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ tp.status|status_badge_classes }}">{{ tp.get_status_display }}</span>
+            {% if request.user|has_feature:'dental.clinical' %}
+              <a href="{% url 'dental:plan_detail' tp.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-dental" data-modal-form data-modal-size="lg" class="px-2.5 py-1 rounded border border-input bg-background hover:bg-muted text-foreground text-[11px] font-semibold">Plan Details</a>
+              <a href="{% url 'patients:dental_sitting_add' patient.pk tp.pk %}" data-modal-form data-modal-size="md" class="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 shadow-sm">+ Log Sitting</a>
+              <form method="post" action="{% url 'patients:dental_plan_status' patient.pk tp.pk %}" class="inline-flex items-center gap-1">
+                {% csrf_token %}
+                <select name="status" onchange="this.form.submit()" class="h-7 rounded border border-input bg-background px-1.5 text-[11px] font-medium cursor-pointer" title="Update Plan Status">
+                  {% for val, lbl in dental_plan_status_choices %}
+                    <option value="{{ val }}" {% if tp.status == val %}selected{% endif %}>{{ lbl }}</option>
+                  {% endfor %}
+                </select>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+          <div class="h-full bg-emerald-600 transition-all" style="width: {{ tp.progress_pct }}%"></div>
+        </div>
+
+        <!-- Sitting Log Timeline -->
+        {% if tp.sittings.all %}
+        <div class="pt-1 space-y-1 border-t border-border/60">
+          <div class="text-[10px] font-bold uppercase text-muted-foreground">Applied Sitting Log</div>
+          {% for sit in tp.sittings.all %}
+          <div class="flex flex-wrap items-center justify-between gap-2 py-1 px-2 rounded bg-background/80 border border-border/60">
+            <div>
+              <span class="font-mono font-bold text-primary">Sitting #{{ sit.sitting_number }}</span>
+              <span class="text-muted-foreground mx-1">•</span>
+              <span>{{ sit.sitting_date|date:"d M Y" }}</span>
+              <span class="text-muted-foreground mx-1">—</span>
+              <span class="font-medium text-foreground">{{ sit.stage_notes }}</span>
+            </div>
+            <div class="text-[11px] text-muted-foreground">
+              {{ sit.performed_by.display_name|default:"Clinician" }}
+              {% if sit.is_completed %}<span class="ml-1 text-emerald-600 font-semibold">✓ Done</span>{% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-[11px] text-muted-foreground pt-1 border-t border-border/60">No individual sittings logged yet.</div>
+        {% endif %}
+      </div>
+      {% empty %}
+      <p class="text-xs text-muted-foreground">No multi-sitting treatment plans recorded yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Dental Consultations (Full Clinical & Treatment Notes) -->
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+    <h3 class="text-sm font-bold">Dental Consultations & Applied Procedures</h3>
+    {% for dc in dental_consultations %}
+      <div class="p-3.5 rounded-lg border border-border space-y-1.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-bold">{{ dc.created_at|date:"d M Y" }} — {{ dc.dentist.display_name }}</span>
+            <span class="px-2 py-0.5 rounded bg-muted font-mono text-[10px]">{{ dc.appointment.appointment_no }}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] border border-border bg-muted/40">{{ dc.get_periodontal_status_display }}</span>
+            {% if dc.consent_signed %}<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">Consent Signed</span>{% endif %}
+          </div>
+          {% if request.user|has_feature:'dental.clinical' %}
+            <a href="{% url 'dental:consult' dc.appointment.pk %}" class="text-primary font-semibold hover:underline">Open Dental EMR →</a>
+          {% endif %}
+        </div>
+        <div><strong>Chief Complaint:</strong> {{ dc.chief_complaint|default:"—" }}</div>
+        {% if dc.intra_oral_exam %}<div><strong>Intra-Oral Exam:</strong> {{ dc.intra_oral_exam }}</div>{% endif %}
+        <div><strong>Diagnosis:</strong> {{ dc.diagnosis|default:"—" }}</div>
+        {% if dc.treatment_notes %}<div class="p-2 rounded bg-emerald-500/5 border border-emerald-500/20 text-foreground"><strong>Treatment Applied:</strong> {{ dc.treatment_notes }}</div>{% endif %}
+        {% if dc.post_op_instructions %}<div class="text-muted-foreground"><strong>Post-Op Instructions:</strong> {{ dc.post_op_instructions }}</div>{% endif %}
+      </div>
+    {% empty %}
+      <p class="text-xs text-muted-foreground">No dental consultations recorded yet.</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if dental_labs is not None %}
+  <!-- Dental Lab Orders -->
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border font-semibold text-sm">Dental Lab Orders (Crowns, Bridges & Appliances)</div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr>
+            <th class="py-2.5 px-3">Prosthesis / Teeth</th>
+            <th class="py-2.5 px-3">Lab & Shade</th>
+            <th class="py-2.5 px-3">Dates</th>
+            <th class="py-2.5 px-3">Notes</th>
+            <th class="py-2.5 px-3">Status</th>
+            {% if request.user|has_feature:'dental.lab_orders' or request.user|has_feature:'dental.clinical' %}
+              <th class="py-2.5 px-3 text-right">Update</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for lo in dental_labs %}
+          <tr class="hover:bg-muted/40">
+            <td class="py-2.5 px-3">
+              <div class="font-semibold">{{ lo.prosthesis_type }}</div>
+              <div class="text-[11px] font-mono text-primary">Teeth: {{ lo.tooth_numbers }}</div>
+            </td>
+            <td class="py-2.5 px-3">
+              <div>{{ lo.lab_name }}</div>
+              {% if lo.shade %}<div class="text-[11px] text-muted-foreground">Shade: {{ lo.shade }}</div>{% endif %}
+            </td>
+            <td class="py-2.5 px-3 text-[11px]">
+              <div>Sent: {{ lo.sent_date|date:"d M Y"|default:"—" }}</div>
+              <div>Trial: {{ lo.expected_trial_date|date:"d M Y"|default:"—" }}</div>
+            </td>
+            <td class="py-2.5 px-3 text-[11px] text-muted-foreground">{{ lo.notes|default:"—" }}</td>
+            <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ lo.status|status_badge_classes }}">{{ lo.get_status_display }}</span></td>
+            {% if request.user|has_feature:'dental.lab_orders' or request.user|has_feature:'dental.clinical' %}
+              <td class="py-2.5 px-3 text-right">
+                <form method="post" action="{% url 'dental:lab_order_status' lo.pk %}" class="inline">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-dental">
+                  <select name="status" onchange="this.form.submit()" class="h-7 rounded border border-input bg-background px-1.5 text-[11px] cursor-pointer">
+                    {% for val, lbl in dental_lab_status_choices %}
+                      <option value="{{ val }}" {% if lo.status == val %}selected{% endif %}>{{ lbl }}</option>
+                    {% endfor %}
+                  </select>
+                </form>
+              </td>
+            {% endif %}
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="py-5 text-center text-muted-foreground">No dental lab orders recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if dental_attachments is not None %}
+  <!-- Dental X-Rays & Attachments -->
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3 text-xs">
+    <h3 class="text-sm font-bold">Dental X-Rays, CBCT Scans & Consents</h3>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      {% for att in dental_attachments %}
+      <div class="p-3 rounded-lg border border-border bg-muted/15 flex flex-col justify-between gap-2">
+        <div class="space-y-1">
+          <span class="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25">{{ att.get_attachment_type_display }}</span>
+          <div class="font-bold text-foreground">{{ att.title }}</div>
+          {% if att.notes %}<div class="text-[11px] text-muted-foreground">{{ att.notes }}</div>{% endif %}
+        </div>
+        <div class="flex items-center justify-between pt-2 border-t border-border/60 text-[11px]">
+          <span class="text-muted-foreground">{{ att.uploaded_at|date:"d M Y" }}</span>
+          <a href="{{ att.file.url }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">Open File →</a>
+        </div>
+      </div>
+      {% empty %}
+      <div class="text-muted-foreground sm:col-span-2 lg:col-span-3">No dental scans or attachments uploaded yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- TAB 4: Eye History, VA/IOP, Diagnostics & Surgeries -->
+{% if eye_exams is not None %}
+<div id="tab-eye" class="tab-panel {% if active_tab != 'tab-eye' %}hidden {% endif %}space-y-4">
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border font-semibold text-sm">Longitudinal Visual Acuity (VA), Refraction & IOP Trend</div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr>
+            <th class="py-2.5 px-3">Date / Staff</th>
+            <th class="py-2.5 px-3">OD VA (U/B/Near)</th>
+            <th class="py-2.5 px-3">OS VA (U/B/Near)</th>
+            <th class="py-2.5 px-3">Auto-Refraction (AR)</th>
+            <th class="py-2.5 px-3">IOP (OD / OS)</th>
+            <th class="py-2.5 px-3">Vitals & Notes</th>
+            <th class="py-2.5 px-3 text-right">Record</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for ow in eye_optometry %}
+          <tr class="hover:bg-muted/40">
+            <td class="py-2.5 px-3">
+              <div class="font-semibold">{{ ow.created_at|date:"d M Y" }}</div>
+              <div class="text-[11px] text-muted-foreground">{{ ow.recorded_by.display_name|default:"Optometrist" }}</div>
+            </td>
+            <td class="py-2.5 px-3 font-mono">{{ ow.od_ucva|default:"—" }} / {{ ow.od_bcva|default:"—" }}{% if ow.od_near_va %} <span class="text-[10px] text-muted-foreground">({{ ow.od_near_va }})</span>{% endif %}</td>
+            <td class="py-2.5 px-3 font-mono">{{ ow.os_ucva|default:"—" }} / {{ ow.os_bcva|default:"—" }}{% if ow.os_near_va %} <span class="text-[10px] text-muted-foreground">({{ ow.os_near_va }})</span>{% endif %}</td>
+            <td class="py-2.5 px-3 font-mono text-[11px]">
+              <div>OD: {{ ow.od_ar_sph|default:"—" }} / {{ ow.od_ar_cyl|default:"—" }} x {{ ow.od_ar_axis|default:"—" }}</div>
+              <div>OS: {{ ow.os_ar_sph|default:"—" }} / {{ ow.os_ar_cyl|default:"—" }} x {{ ow.os_ar_axis|default:"—" }}</div>
+            </td>
+            <td class="py-2.5 px-3">
+              <span class="font-mono font-bold">{{ ow.od_iop|default:"—" }} / {{ ow.os_iop|default:"—" }}</span>
+              <div class="text-[10px] text-muted-foreground">{{ ow.get_iop_method_display }}</div>
+            </td>
+            <td class="py-2.5 px-3 text-[11px]">
+              {% if ow.blood_pressure or ow.rbs_mg_dl %}
+                <div>{% if ow.blood_pressure %}BP: {{ ow.blood_pressure }}{% endif %} {% if ow.rbs_mg_dl %}RBS: {{ ow.rbs_mg_dl }}{% endif %}</div>
+              {% endif %}
+              {% if ow.notes %}<div class="text-muted-foreground">{{ ow.notes }}</div>{% endif %}
+              {% if not ow.blood_pressure and not ow.rbs_mg_dl and not ow.notes %}—{% endif %}
+            </td>
+            <td class="py-2.5 px-3 text-right">
+              {% if request.user|has_feature:'eye.optometry' or request.user|has_feature:'eye.exam' %}
+                <a href="{% url 'ophthalmology:optometry' ow.appointment.pk %}" class="font-semibold text-primary hover:underline">Open →</a>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="7" class="py-6 text-center text-muted-foreground">No optometry workups yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Ophthalmology Exams & Applied Advice -->
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3 text-xs">
+    <h3 class="text-sm font-bold">Ophthalmology Exams & Applied Treatment Plans</h3>
+    {% for ee in eye_exams %}
+      <div class="p-3.5 rounded-lg border border-border space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-bold">{{ ee.created_at|date:"d M Y" }} — {{ ee.ophthalmologist.display_name }}</span>
+            <span class="px-2 py-0.5 rounded bg-muted font-mono text-[10px]">{{ ee.appointment.appointment_no }}</span>
+            {% if ee.dilated %}<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">Dilated Exam</span>{% endif %}
+          </div>
+          {% if request.user|has_feature:'eye.exam' %}
+            <a href="{% url 'ophthalmology:exam' ee.appointment.pk %}" class="text-primary font-semibold hover:underline">Open Eye Record →</a>
+          {% endif %}
+        </div>
+        <div><strong>Chief Complaint:</strong> {{ ee.chief_complaint|default:"—" }}</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] bg-muted/20 p-2 rounded border border-border/60">
+          <div><strong>OD:</strong> Cornea {{ ee.od_cornea }} • Lens {{ ee.od_lens }}{% if ee.od_macula_retina %} • Retina {{ ee.od_macula_retina }}{% endif %}</div>
+          <div><strong>OS:</strong> Cornea {{ ee.os_cornea }} • Lens {{ ee.os_lens }}{% if ee.os_macula_retina %} • Retina {{ ee.os_macula_retina }}{% endif %}</div>
+        </div>
+        <div><strong>Diagnosis:</strong> {{ ee.diagnosis|default:"—" }}</div>
+        {% if ee.advice_plan %}<div class="p-2 rounded bg-emerald-500/5 border border-emerald-500/20"><strong>Treatment / Advice Plan:</strong> {{ ee.advice_plan }}</div>{% endif %}
+      </div>
+    {% empty %}
+      <p class="text-muted-foreground">No eye exams recorded yet.</p>
+    {% endfor %}
+  </div>
+
+  <!-- Eye Diagnostic Reports (Biometry / OCT / Perimetry / B-Scan) -->
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3 text-xs">
+    <h3 class="text-sm font-bold">Diagnostic Reports (Biometry / A-Scan / OCT / Perimetry)</h3>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {% for dr in eye_diagnostics %}
+      <div class="p-3 rounded-lg border border-border bg-muted/15 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-bold">{{ dr.get_test_type_display }} ({{ dr.get_eye_side_display }})</span>
+          <span class="text-[11px] text-muted-foreground">{{ dr.uploaded_at|date:"d M Y" }}</span>
+        </div>
+        {% if dr.k1 or dr.k2 or dr.axial_length or dr.iol_power %}
+          <div class="font-mono text-[11px] text-foreground">K1: {{ dr.k1|default:"—" }} | K2: {{ dr.k2|default:"—" }} | AL: {{ dr.axial_length|default:"—" }} | IOL: <strong>{{ dr.iol_power|default:"—" }}</strong></div>
+        {% endif %}
+        {% if dr.summary %}<div class="text-muted-foreground">{{ dr.summary }}</div>{% endif %}
+        {% if dr.file %}
+          <div class="pt-1"><a href="{{ dr.file.url }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">Open Scan Report →</a></div>
+        {% endif %}
+      </div>
+      {% empty %}
+      <div class="text-muted-foreground md:col-span-2">No diagnostic scans recorded yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Eye Surgeries & OT Records -->
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3 text-xs">
+    <h3 class="text-sm font-bold">Eye Surgery & OT Records</h3>
+    {% for sr in eye_surgeries %}
+      <div class="p-3.5 rounded-lg border border-border bg-muted/15 space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <strong class="text-sm">{{ sr.procedure_name }} ({{ sr.get_eye_side_display }})</strong>
+            <span class="text-muted-foreground ml-1">• {{ sr.get_procedure_type_display }} • Surgeon: {{ sr.surgeon.display_name }}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ sr.status|status_badge_classes }}">{{ sr.get_status_display }}</span>
+            {% if request.user|has_feature:'eye.surgery' or request.user|has_feature:'eye.exam' %}
+              <form method="post" action="{% url 'ophthalmology:surgery_update' sr.pk %}" class="inline">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-eye">
+                <select name="status" onchange="this.form.submit()" class="h-7 rounded border border-input bg-background px-1.5 text-[11px] cursor-pointer">
+                  {% for val, lbl in eye_surgery_status_choices %}
+                    <option value="{{ val }}" {% if sr.status == val %}selected{% endif %}>{{ lbl }}</option>
+                  {% endfor %}
+                </select>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-3 text-[11px] text-muted-foreground">
+          {% if sr.scheduled_date %}<span>Scheduled: <strong class="text-foreground">{{ sr.scheduled_date|date:"d M Y" }}</strong></span>{% endif %}
+          {% if sr.surgery_date %}<span>Operated: <strong class="text-foreground">{{ sr.surgery_date|date:"d M Y" }}</strong></span>{% endif %}
+          {% if sr.iol_brand_model or sr.iol_power %}<span>IOL: <strong class="text-foreground">{{ sr.iol_brand_model }} {{ sr.iol_power }}</strong>{% if sr.iol_batch_no %} (Batch {{ sr.iol_batch_no }}){% endif %}</span>{% endif %}
+          <span>Pre-Op Fitness: <strong>{% if sr.pre_op_fitness_cleared %}Cleared{% else %}Pending{% endif %}</strong></span>
+          <span>Consent: <strong>{% if sr.consent_signed %}Signed{% else %}Pending{% endif %}</strong></span>
+        </div>
+        {% if sr.surgery_notes %}<div class="text-foreground">{{ sr.surgery_notes }}</div>{% endif %}
+      </div>
+    {% empty %}
+      <p class="text-muted-foreground">No eye surgery records.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<!-- TAB 5: Prescriptions & Cross-Referrals -->
+{% if medicine_rxs is not None or optical_rxs is not None or cross_referrals is not None %}
+<div id="tab-rx" class="tab-panel {% if active_tab != 'tab-rx' %}hidden {% endif %}space-y-4 text-xs">
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    {% if medicine_rxs is not None %}
+    <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+      <h3 class="text-sm font-bold">Medicine Prescriptions</h3>
+      {% for rx in medicine_rxs %}
+      <div class="p-3 rounded-lg border border-border space-y-1.5">
+        <div class="flex justify-between items-center gap-2">
+          <strong>{{ rx.rx_number }} ({{ rx.source_unit.name }})</strong>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ rx.dispense_status|status_badge_classes }}">{{ rx.get_dispense_status_display }}</span>
+        </div>
+        <div class="text-muted-foreground">{{ rx.created_at|date:"d M Y" }} • {{ rx.prescribed_by.display_name }}</div>
+        <ul class="list-disc pl-4 pt-1 space-y-0.5">
+          {% for it in rx.items.all %}
+            <li><strong>{{ it.medicine_name }}</strong> — {{ it.dosage }} ({{ it.site_or_eye }}, {{ it.frequency }} x {{ it.duration }}){% if it.instructions %} — <span class="text-muted-foreground">{{ it.instructions }}</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% if rx.notes %}<div class="text-[11px] text-muted-foreground">Doctor Note: {{ rx.notes }}</div>{% endif %}
+        {% if rx.dispensed_at or rx.dispense_notes %}
+          <div class="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-500/5 p-1.5 rounded">
+            Dispensed{% if rx.dispensed_by %} by {{ rx.dispensed_by.display_name }}{% endif %}{% if rx.dispensed_at %} on {{ rx.dispensed_at|date:"d M Y" }}{% endif %}{% if rx.dispense_notes %} — {{ rx.dispense_notes }}{% endif %}
+          </div>
+        {% endif %}
+        <a href="{% url 'prescriptions:rx_print' rx.pk %}" target="_blank" class="text-primary font-semibold hover:underline inline-block pt-1">Print Rx →</a>
+      </div>
+      {% empty %}<p class="text-muted-foreground">No medicine prescriptions.</p>{% endfor %}
+    </div>
+    {% endif %}
+
+    {% if optical_rxs is not None %}
+    <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+      <h3 class="text-sm font-bold">Optical Prescriptions</h3>
+      {% for orx in optical_rxs %}
+      <div class="p-3 rounded-lg border border-border space-y-1.5">
+        <div class="flex justify-between items-center gap-2">
+          <strong>{{ orx.rx_number }} ({{ orx.get_lens_type_display }})</strong>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ orx.order_status|status_badge_classes }}">{{ orx.get_order_status_display }}</span>
+        </div>
+        <div class="text-muted-foreground">{{ orx.created_at|date:"d M Y" }} • {{ orx.prescribed_by.display_name }}</div>
+        <div class="font-mono text-[11px] space-y-0.5 bg-muted/20 p-2 rounded">
+          <div>OD: {{ orx.od_dist_sph|default:"—" }} / {{ orx.od_dist_cyl|default:"—" }} x {{ orx.od_dist_axis|default:"—" }} {% if orx.od_dist_va %}(VA {{ orx.od_dist_va }}){% endif %} | Add {{ orx.od_near_add|default:"—" }}</div>
+          <div>OS: {{ orx.os_dist_sph|default:"—" }} / {{ orx.os_dist_cyl|default:"—" }} x {{ orx.os_dist_axis|default:"—" }} {% if orx.os_dist_va %}(VA {{ orx.os_dist_va }}){% endif %} | Add {{ orx.os_near_add|default:"—" }}</div>
+          {% if orx.ipd_mm or orx.prism %}<div>{% if orx.ipd_mm %}IPD: {{ orx.ipd_mm }} mm{% endif %}{% if orx.prism %} • Prism: {{ orx.prism }}{% endif %}</div>{% endif %}
+        </div>
+        {% if orx.remarks %}<div class="text-[11px]">Remarks: {{ orx.remarks }}</div>{% endif %}
+        {% if orx.optical_notes %}<div class="text-[11px] text-emerald-700 dark:text-emerald-300">Optical Dept: {{ orx.optical_notes }}</div>{% endif %}
+        <a href="{% url 'prescriptions:optical_rx_print' orx.pk %}" target="_blank" class="text-primary font-semibold hover:underline inline-block pt-1">Print Optical Rx →</a>
+      </div>
+      {% empty %}<p class="text-muted-foreground">No optical prescriptions.</p>{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if cross_referrals is not None %}
+  <!-- Cross-Referrals -->
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+    <h3 class="text-sm font-bold">Internal Inter-Department Cross-Referrals (Dental ↔ Eye)</h3>
+    <div class="space-y-2">
+      {% for cr in cross_referrals %}
+      <div class="p-3 rounded-lg border border-border bg-muted/15 flex flex-wrap items-center justify-between gap-2">
+        <div class="space-y-0.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <strong>{{ cr.from_unit.name }} → {{ cr.to_unit.name }}</strong>
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold {% if cr.priority == 'URGENT' %}bg-rose-500/15 text-rose-600 border border-rose-500/30{% else %}bg-muted text-muted-foreground border border-border{% endif %}">{{ cr.get_priority_display }}</span>
+            <span class="text-[11px] text-muted-foreground">{{ cr.created_at|date:"d M Y" }} • By {{ cr.referred_by.display_name }}</span>
+          </div>
+          <div class="text-foreground">{{ cr.reason }}</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ cr.status|status_badge_classes }}">{{ cr.get_status_display }}</span>
+          {% if cr.status == 'PENDING' and request.user|has_feature:'appointments.book' %}
+            <a href="{% url 'appointments:appointment_book' %}?referral={{ cr.pk }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded bg-primary text-primary-foreground text-[11px] font-semibold hover:bg-primary/90">+ Book Referral</a>
+          {% elif cr.booked_appointment %}
+            <a href="{% url 'appointments:appointment_detail' cr.booked_appointment.pk %}" data-modal-form data-modal-size="lg" class="text-[11px] font-semibold text-primary hover:underline">{{ cr.booked_appointment.appointment_no }}</a>
+          {% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <p class="text-muted-foreground">No internal cross-referrals recorded.</p>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- TAB 6: Billing & Pending Orders Ledger -->
+{% if billing_summary %}
+<div id="tab-billing" class="tab-panel {% if active_tab != 'tab-billing' %}hidden {% endif %}space-y-4">
+  <!-- Financial Summary Pills -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+    <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+      <div class="text-[10px] font-bold uppercase text-muted-foreground">Invoiced Total ({{ billing_summary.invoice_count }})</div>
+      <div class="text-base font-extrabold font-mono text-foreground mt-0.5">₹{{ billing_summary.total_billed }}</div>
+    </div>
+    <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+      <div class="text-[10px] font-bold uppercase text-muted-foreground">Total Paid</div>
+      <div class="text-base font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">₹{{ billing_summary.total_paid }}</div>
+    </div>
+    <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-[10px] font-bold uppercase text-muted-foreground">Invoice Balance Due</div>
+        {% if billing_summary.first_due_invoice %}
+          <a href="{% url 'billing:invoice_detail' billing_summary.first_due_invoice.pk %}" class="text-[10px] font-semibold text-primary hover:underline">Pay Due →</a>
+        {% endif %}
+      </div>
+      <div class="text-base font-extrabold font-mono {% if billing_summary.total_due > 0 %}text-rose-600 dark:text-rose-400{% else %}text-emerald-600 dark:text-emerald-400{% endif %} mt-0.5">₹{{ billing_summary.total_due }}</div>
+    </div>
+    <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+      <div class="text-[10px] font-bold uppercase text-muted-foreground">Unbilled Orders (Not Invoiced)</div>
+      <div class="text-base font-extrabold font-mono text-amber-600 dark:text-amber-300 mt-0.5">{{ billing_summary.pending_orders_count }} (₹{{ billing_summary.pending_orders_total }})</div>
+      {% if billing_summary.pending_orders_count %}
+        <div class="text-[10px] text-muted-foreground truncate mt-0.5">{{ pending_orders.0.billing_unit.name }}: {{ pending_orders.0.description }}</div>
+      {% endif %}
+    </div>
+  </div>
+  {% if billing_summary.pending_orders_total > 0 and billing_summary.total_due > 0 %}
+  <div class="rounded-lg border border-border bg-muted/20 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+    <span class="text-muted-foreground">
+      Total Outstanding Breakdown: <strong class="font-mono text-rose-600">₹{{ billing_summary.total_due }}</strong> (invoiced due) + <strong class="font-mono text-amber-600">₹{{ billing_summary.pending_orders_total }}</strong> (not yet invoiced orders)
+    </span>
+    <span class="font-bold">Combined Remaining: <strong class="font-mono text-foreground">₹{{ billing_summary.combined_outstanding }}</strong></span>
+  </div>
+  {% endif %}
+
+  {% if pending_orders is not None %}
+  <!-- Pending Unbilled Orders -->
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border flex justify-between items-center">
+      <span class="text-sm font-semibold">Pending Unbilled Clinical / Consultation Orders</span>
+      <span class="text-xs text-muted-foreground">{{ pending_orders|length }} pending • Total Est. ₹{{ billing_summary.pending_orders_total }}</span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr>
+            <th class="py-2.5 px-3">Date</th>
+            <th class="py-2.5 px-3">Billing Unit</th>
+            <th class="py-2.5 px-3">Procedure / Service</th>
+            <th class="py-2.5 px-3">Qty × Rate</th>
+            <th class="py-2.5 px-3 text-right">Est. Total</th>
+            <th class="py-2.5 px-3">Ordered By</th>
+            <th class="py-2.5 px-3 text-right">Action</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for ord in pending_orders %}
+          <tr class="hover:bg-muted/40">
+            <td class="py-2.5 px-3">{{ ord.created_at|date:"d M Y" }}</td>
+            <td class="py-2.5 px-3 font-medium">{{ ord.billing_unit.billing_title }}</td>
+            <td class="py-2.5 px-3 font-semibold">{{ ord.description }}</td>
+            <td class="py-2.5 px-3 font-mono">{{ ord.quantity }} × ₹{{ ord.unit_price }}{% if ord.tax_percent > 0 %} <span class="text-[10px] text-muted-foreground">(+{{ ord.tax_percent }}% tax)</span>{% endif %}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold">₹{{ ord.estimated_total }}</td>
+            <td class="py-2.5 px-3">{{ ord.ordered_by.display_name|default:"Staff" }}</td>
+            <td class="py-2.5 px-3 text-right">
+              {% if request.user|has_feature:'billing.create_invoice' %}
+                <a href="{% url 'billing:invoice_create' %}?orders={{ ord.pk }}" data-modal-form data-modal-size="xl" class="font-semibold text-primary hover:underline">Convert to Invoice →</a>
+              {% else %}
+                <span class="text-amber-600 font-semibold">Pending Billing</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="7" class="py-5 text-center text-muted-foreground">No pending unbilled orders.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if invoices is not None %}
+  <!-- Separate-Title Invoices Ledger -->
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border flex justify-between items-center">
+      <span class="text-sm font-semibold">Separate-Title Billing Ledger</span>
+      {% if can_open_invoice_modal %}
+      <a href="{% url 'billing:invoice_create' %}?patient={{ patient.pk }}&next={{ next_billing_tab_url|urlencode }}" data-modal-form data-modal-size="xl" class="text-xs font-semibold text-primary hover:underline">+ New Invoice</a>
+      {% endif %}
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr>
+            <th class="py-2.5 px-3">Invoice No</th>
+            <th class="py-2.5 px-3">Billing Title</th>
+            <th class="py-2.5 px-3">Date</th>
+            <th class="py-2.5 px-3">Net Total</th>
+            <th class="py-2.5 px-3">Paid</th>
+            <th class="py-2.5 px-3">Due</th>
+            <th class="py-2.5 px-3">Status</th>
+            <th class="py-2.5 px-3 text-right">Receipt</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for inv in invoices %}
+          <tr class="hover:bg-muted/50">
+            <td class="py-2.5 px-3 font-mono font-bold"><a href="{% url 'billing:invoice_detail' inv.pk %}" class="text-primary hover:underline">{{ inv.invoice_number }}</a></td>
+            <td class="py-2.5 px-3 font-semibold">{{ inv.billing_unit.billing_title }}</td>
+            <td class="py-2.5 px-3">{{ inv.invoice_date|date:"d M Y" }}</td>
+            <td class="py-2.5 px-3 font-mono">₹{{ inv.net_total }}</td>
+            <td class="py-2.5 px-3 font-mono text-emerald-600">₹{{ inv.paid_amount }}</td>
+            <td class="py-2.5 px-3 font-mono text-rose-600">₹{{ inv.due_amount }}</td>
+            <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ inv.status|status_badge_classes }}">{{ inv.get_status_display }}</span></td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
+              {% if inv.due_amount > 0 %}
+                <a href="{% url 'billing:invoice_detail' inv.pk %}" class="font-semibold text-emerald-600 hover:underline">Pay Due</a>
+              {% endif %}
+              <a href="{% url 'billing:invoice_print' inv.pk %}" target="_blank" class="font-semibold text-primary hover:underline">Print</a>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="8" class="py-6 text-center text-muted-foreground">No invoices generated yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  function activateTab(tabId, updateUrl) {
+    const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+    const panel = document.getElementById(tabId);
+    if (!btn || !panel) return;
+
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      b.classList.remove('bg-primary', 'text-primary-foreground', 'font-semibold');
+      b.classList.add('bg-muted', 'text-foreground', 'font-medium');
+    });
+    btn.classList.add('bg-primary', 'text-primary-foreground', 'font-semibold');
+    btn.classList.remove('bg-muted', 'text-foreground', 'font-medium');
+
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+    panel.classList.remove('hidden');
+
+    if (updateUrl && window.history && window.history.replaceState) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', tabId);
+      window.history.replaceState({}, '', url.toString());
+    }
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => activateTab(btn.dataset.tab, true));
+  });
+
+  document.querySelectorAll('[data-switch-tab]').forEach(el => {
+    el.addEventListener('click', () => {
+      activateTab(el.dataset.switchTab, true);
+      const tabsEl = document.getElementById('patientTabs');
+      if (tabsEl) tabsEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  });
+
+  // Fallback to first visible tab if URL requested an unavailable tab
+  const activePanel = document.querySelector('.tab-panel:not(.hidden)');
+  if (!activePanel) {
+    const firstBtn = document.querySelector('.tab-btn');
+    if (firstBtn) activateTab(firstBtn.dataset.tab, false);
+  }
+})();
+</script>
+{% endblock %}

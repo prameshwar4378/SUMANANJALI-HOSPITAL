@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div data-page-modal-wrapper data-cancel-url="{{ cancel_url|default:'' }}" class="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+  <div class="bg-card text-card-foreground border border-border rounded-xl shadow-2xl w-full {{ modal_size_class|default:'max-w-3xl' }} overflow-hidden">
+    {% include modal_body_template %}
+  </div>
+</div>
+{% endblock %}

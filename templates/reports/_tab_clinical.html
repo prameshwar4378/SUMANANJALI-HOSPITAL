@@ -1,0 +1,78 @@
+<!-- OPD Queue Stage Summary -->
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 bg-muted/20 border-b border-border text-sm font-semibold">Department-Wise OPD Appointment &amp; Wait-Time Breakdown</div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4">Department</th>
+          <th class="py-3 px-3 text-center">Total OPD</th>
+          <th class="py-3 px-3 text-center">Completed</th>
+          <th class="py-3 px-3 text-center">In Care</th>
+          <th class="py-3 px-3 text-center">Waiting</th>
+          <th class="py-3 px-3 text-center">No-Show</th>
+          <th class="py-3 px-3 text-center">Cancelled</th>
+          <th class="py-3 px-4 text-right">Avg Wait</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for a in apt_stats %}
+        <tr class="hover:bg-muted/40">
+          <td class="py-3 px-4 font-bold text-foreground">{{ a.unit.name }}</td>
+          <td class="py-3 px-3 text-center font-mono font-semibold">{{ a.total }}</td>
+          <td class="py-3 px-3 text-center font-mono text-emerald-600">{{ a.completed }}</td>
+          <td class="py-3 px-3 text-center font-mono text-indigo-600">{{ a.in_consult }}</td>
+          <td class="py-3 px-3 text-center font-mono text-amber-600">{{ a.waiting }}</td>
+          <td class="py-3 px-3 text-center font-mono text-rose-600">{{ a.no_show }}</td>
+          <td class="py-3 px-3 text-center font-mono text-muted-foreground">{{ a.cancelled }}</td>
+          <td class="py-3 px-4 text-right font-mono">{% if a.avg_wait is not None %}{{ a.avg_wait }} mins{% else %}—{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="py-8 text-center text-muted-foreground">No OPD appointment data in selected scope.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Clinical Department Operational Metrics -->
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+  {% if dental_ops %}
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2.5">
+    <div class="font-bold text-sm text-[#28375C] dark:text-blue-300 border-b border-border pb-2">Dental Hospital Operations</div>
+    <div class="flex justify-between"><span>Dental Consultations Recorded:</span><strong class="font-mono">{{ dental_ops.consultations }}</strong></div>
+    <div class="flex justify-between"><span>Treatment Plans Created / Done:</span><strong class="font-mono">{{ dental_ops.plans_total }} / {{ dental_ops.plans_completed }}</strong></div>
+    <div class="flex justify-between"><span>Treatment Plan Est. Value:</span><strong class="font-mono text-primary">₹{{ dental_ops.plans_est_value }}</strong></div>
+    <div class="flex justify-between"><span>Dental Lab Orders (Period):</span><strong class="font-mono">{{ dental_ops.labs_in_period }}</strong></div>
+    <div class="flex justify-between"><span>Active Pending Lab Orders:</span><strong class="font-mono text-amber-600">{{ dental_ops.labs_pending_active }}</strong></div>
+    <div class="flex justify-between"><span>Lab Orders Delivered:</span><strong class="font-mono text-emerald-600">{{ dental_ops.labs_delivered }}</strong></div>
+  </div>
+  {% endif %}
+
+  {% if eye_ops %}
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2.5">
+    <div class="font-bold text-sm text-[#28375C] dark:text-blue-300 border-b border-border pb-2">Eye Hospital Operations</div>
+    <div class="flex justify-between"><span>Optometry Pre-Checks:</span><strong class="font-mono">{{ eye_ops.optometry_workups }}</strong></div>
+    <div class="flex justify-between"><span>Ophthalmology Clinical Exams:</span><strong class="font-mono">{{ eye_ops.clinical_exams }}</strong></div>
+    <div class="flex justify-between"><span>Diagnostics / Imaging Reports:</span><strong class="font-mono">{{ eye_ops.diagnostics }}</strong></div>
+    <div class="flex justify-between"><span>Eye Surgeries Recorded:</span><strong class="font-mono">{{ eye_ops.surgeries_total }}</strong></div>
+    <div class="flex justify-between"><span>OT Scheduled / Planned:</span><strong class="font-mono text-amber-600">{{ eye_ops.surgeries_scheduled }} / {{ eye_ops.surgeries_planned }}</strong></div>
+    <div class="flex justify-between"><span>Surgeries Completed:</span><strong class="font-mono text-emerald-600">{{ eye_ops.surgeries_completed }}</strong></div>
+  </div>
+  {% endif %}
+
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2.5">
+    <div class="font-bold text-sm text-[#28375C] dark:text-blue-300 border-b border-border pb-2">Sharing Portals &amp; Visit Mix</div>
+    <div class="flex justify-between"><span>Medical Prescriptions (Pend / Disp):</span><strong class="font-mono">{{ sharing_ops.med_rx_total }} ({{ sharing_ops.med_rx_pending }} / {{ sharing_ops.med_rx_dispensed }})</strong></div>
+    <div class="flex justify-between"><span>Optical Prescriptions (Pend / Deliv):</span><strong class="font-mono">{{ sharing_ops.optical_rx_total }} ({{ sharing_ops.optical_rx_pending }} / {{ sharing_ops.optical_rx_delivered }})</strong></div>
+    <div class="flex justify-between"><span>Cross-Referrals (Total / Pending):</span><strong class="font-mono">{{ sharing_ops.referrals_total }} / {{ sharing_ops.referrals_pending }}</strong></div>
+    <div class="border-t border-border/60 pt-2 space-y-1">
+      <div class="text-[11px] font-bold uppercase text-muted-foreground">Appointment Types</div>
+      {% for at in apt_type_breakdown %}
+        <div class="flex justify-between text-[11px]"><span>{{ at.label }}</span><strong class="font-mono">{{ at.count }}</strong></div>
+      {% empty %}
+        <div class="text-[11px] text-muted-foreground">No visits in range.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>

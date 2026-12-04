@@ -1,0 +1,145 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between gap-3 bg-card">
+  <div class="min-w-0">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="px-2.5 py-0.5 rounded-md bg-[#28375C] text-white font-mono text-xs font-extrabold">{{ patient.uhid }}</span>
+      <h3 class="text-sm font-bold text-foreground truncate">{{ patient.full_name }}</h3>
+      {% if patient.blood_group %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">Blood: {{ patient.blood_group }}</span>
+      {% endif %}
+    </div>
+    <p class="text-[11px] text-muted-foreground mt-0.5">Complete Customer &amp; Patient Registration Details</p>
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer shrink-0">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted shrink-0">✕</a>
+  {% endif %}
+</div>
+
+<div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4 text-xs">
+  <!-- Identity & Birth Information -->
+  <div class="p-4 rounded-xl border border-border bg-muted/15 space-y-2.5">
+    <div class="text-[11px] font-bold uppercase tracking-wide text-[#28375C] dark:text-blue-300 border-b border-border pb-1.5">Identity &amp; Birth Information</div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">UHID</div>
+        <div class="font-mono font-bold text-foreground mt-0.5">{{ patient.uhid }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Full Name</div>
+        <div class="font-bold text-foreground mt-0.5">{{ patient.full_name }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Gender</div>
+        <div class="font-semibold text-foreground mt-0.5">{{ patient.get_gender_display }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Date of Birth</div>
+        <div class="font-semibold text-foreground mt-0.5">{% if patient.date_of_birth %}{{ patient.date_of_birth|date:"d M Y" }}{% else %}—{% endif %}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Age (Years &amp; Months)</div>
+        <div class="font-semibold text-foreground mt-0.5">{{ patient.display_age }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Blood Group</div>
+        <div class="font-semibold text-foreground mt-0.5">{{ patient.blood_group|default:"—" }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contact & Full Address -->
+  <div class="p-4 rounded-xl border border-border bg-muted/15 space-y-2.5">
+    <div class="text-[11px] font-bold uppercase tracking-wide text-[#28375C] dark:text-blue-300 border-b border-border pb-1.5">Contact &amp; Address Details</div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Primary Mobile Number</div>
+        <div class="font-mono font-bold text-foreground mt-0.5">{{ patient.phone|default:"—" }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Alternate Phone</div>
+        <div class="font-mono font-medium text-foreground mt-0.5">{{ patient.alt_phone|default:"—" }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Email Address</div>
+        <div class="font-medium text-foreground mt-0.5 break-all">{{ patient.email|default:"—" }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">City / Town</div>
+        <div class="font-semibold text-foreground mt-0.5">{{ patient.city|default:"—" }}</div>
+      </div>
+      <div class="sm:col-span-2">
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Full Street Address</div>
+        <div class="font-medium text-foreground mt-0.5 whitespace-pre-line">{{ patient.address|default:"—" }}</div>
+      </div>
+    </div>
+    {% if shared_phone_patients %}
+      <div class="pt-2 border-t border-border/60 text-[11px]">
+        <span class="font-semibold text-muted-foreground">Other Family Members Sharing Mobile ({{ shared_phone_patients|length }}):</span>
+        <div class="flex flex-wrap gap-1.5 mt-1">
+          {% for sp in shared_phone_patients %}
+            <a href="{% url 'patients:patient_detail' sp.pk %}" class="inline-flex items-center px-2 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 font-semibold hover:underline">{{ sp.full_name }} ({{ sp.uhid }})</a>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Emergency, Household & Registration Audit -->
+  <div class="p-4 rounded-xl border border-border bg-muted/15 space-y-2.5">
+    <div class="text-[11px] font-bold uppercase tracking-wide text-[#28375C] dark:text-blue-300 border-b border-border pb-1.5">Emergency, Household &amp; Registration Metadata</div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Emergency Contact Name</div>
+        <div class="font-semibold text-foreground mt-0.5">{{ patient.emergency_contact_name|default:"—" }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Emergency Contact Phone</div>
+        <div class="font-mono font-medium text-foreground mt-0.5">{{ patient.emergency_contact_phone|default:"—" }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Family Head &amp; Relation</div>
+        <div class="font-medium text-foreground mt-0.5">
+          {% if patient.family_head %}
+            <a href="{% url 'patients:patient_detail' patient.family_head.pk %}" class="text-primary font-semibold hover:underline">{{ patient.family_head.full_name }} ({{ patient.family_head.uhid }})</a>
+            {% if patient.family_relation %} — {{ patient.family_relation }}{% endif %}
+          {% else %}
+            {{ patient.family_relation|default:"Self" }}
+          {% endif %}
+        </div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Registered On / By</div>
+        <div class="font-medium text-foreground mt-0.5">
+          {{ patient.created_at|date:"d M Y, h:i A" }}
+          {% if patient.created_by %} • {{ patient.created_by.display_name }}{% endif %}
+        </div>
+      </div>
+    </div>
+    {% if family_members %}
+      <div class="pt-2 border-t border-border/60 text-[11px]">
+        <span class="font-semibold text-muted-foreground">Linked Household Dependents ({{ family_members|length }}):</span>
+        <div class="flex flex-wrap gap-1.5 mt-1">
+          {% for fm in family_members %}
+            <a href="{% url 'patients:patient_detail' fm.pk %}" class="inline-flex items-center px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold hover:underline">{{ fm.full_name }} ({{ fm.uhid }})</a>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="px-5 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+  <a href="{% url 'patients:patient_detail' patient.pk %}" class="inline-flex items-center h-9 px-3.5 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold text-primary">Open 360° Profile →</a>
+  <div class="flex items-center gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Close</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Back</a>
+    {% endif %}
+    {% if request.user|has_feature:'patients.manage' %}
+      <a href="{% url 'patients:patient_edit' patient.pk %}?next={{ next_url|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold shadow-sm">Edit / Update Details</a>
+    {% endif %}
+  </div>
+</div>

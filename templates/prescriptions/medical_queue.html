@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Medical Rx Queue — {{ hospital_name }}{% endblock %}
+{% block page_title %}Medical / Pharmacy — Shared Medicine Prescriptions{% endblock %}
+
+{% block content %}
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search Rx No, UHID, Patient, Phone..." class="flex-1 min-w-[200px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <div class="w-44">
+    <select name="source" class="w-full h-9 text-xs">
+      <option value="ALL">All Source Units</option>
+      <option value="DENTAL" {% if source_filter == 'DENTAL' %}selected{% endif %}>Dental Hospital</option>
+      <option value="EYE" {% if source_filter == 'EYE' %}selected{% endif %}>Eye Hospital</option>
+    </select>
+  </div>
+  <div class="w-44">
+    <select name="status" class="w-full h-9 text-xs">
+      <option value="ALL" {% if status_filter == 'ALL' %}selected{% endif %}>All Statuses</option>
+      {% for val, lbl in status_choices %}<option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Apply Filter</button>
+</form>
+
+<div class="space-y-3">
+  {% for rx in page_obj %}
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+      <div>
+        <span class="font-mono font-bold text-sm text-[#28375C] dark:text-blue-300">{{ rx.rx_number }}</span>
+        <span class="ml-2 px-2 py-0.5 rounded bg-muted font-semibold">{{ rx.source_unit.name }}</span>
+        <span class="ml-2 font-bold">{{ rx.patient.full_name }}</span> ({{ rx.patient.uhid }} • {{ rx.patient.phone }})
+        <div class="text-[11px] text-muted-foreground mt-0.5">Prescribed by {{ rx.prescribed_by.display_name }} on {{ rx.created_at|date:"d M Y H:i" }}</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex px-2.5 py-0.5 rounded-full font-semibold border {{ rx.dispense_status|status_badge_classes }}">{{ rx.get_dispense_status_display }}</span>
+        <a href="{% url 'prescriptions:rx_print' rx.pk %}" target="_blank" class="px-2.5 py-1 rounded border border-input hover:bg-muted font-semibold">Print</a>
+      </div>
+    </div>
+
+    {% if rx.patient.active_allergies %}
+    <div class="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold">
+      ALLERGY ALERT:
+      {% for al in rx.patient.active_allergies %}{{ al.allergen_name }} ({{ al.get_severity_display }}){% if not forloop.last %}, {% endif %}{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-muted/40 text-muted-foreground">
+          <tr><th class="py-1.5 px-2">Medicine / Eye Drop</th><th class="py-1.5 px-2">Dosage</th><th class="py-1.5 px-2">Site / Eye</th><th class="py-1.5 px-2">Frequency</th><th class="py-1.5 px-2">Duration</th></tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for it in rx.items.all %}
+          <tr>
+            <td class="py-1.5 px-2 font-semibold">{{ it.medicine_name }}</td>
+            <td class="py-1.5 px-2">{{ it.dosage|default:"—" }}</td>
+            <td class="py-1.5 px-2">{{ it.site_or_eye }}</td>
+            <td class="py-1.5 px-2 font-mono">{{ it.frequency }}</td>
+            <td class="py-1.5 px-2">{{ it.duration }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <form method="post" action="{% url 'prescriptions:medical_dispense' rx.pk %}" class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="text" name="dispense_notes" value="{{ rx.dispense_notes }}" placeholder="Dispensing notes..." class="h-8 px-2.5 rounded border border-input bg-background text-xs w-56" />
+      <select name="dispense_status" data-no-search class="h-8 px-2 rounded border border-input bg-background text-xs">
+        {% for val, lbl in status_choices %}<option value="{{ val }}" {% if rx.dispense_status == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+      </select>
+      {% if rx.dispense_status == 'PENDING' %}
+        <button type="submit" class="h-8 px-2.5 rounded border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Save</button>
+        <button type="submit" onclick="this.form.querySelector('[name=dispense_status]').value='DISPENSED';" class="h-8 px-3.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer shadow-sm">✓ Mark Dispensed</button>
+      {% else %}
+        <button type="submit" class="h-8 px-3.5 rounded bg-primary text-primary-foreground font-semibold cursor-pointer">Update Status</button>
+      {% endif %}
+    </form>
+  </div>
+  {% empty %}
+  <div class="bg-card border border-border rounded-xl p-8 text-center text-xs text-muted-foreground">No medicine prescriptions found.</div>
+  {% endfor %}
+</div>
+{% include "components/_pagination.html" with page_obj=page_obj %}
+{% endblock %}

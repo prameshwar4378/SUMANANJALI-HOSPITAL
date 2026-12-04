@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}{{ invoice.invoice_number }} — {{ invoice.billing_unit.billing_title }}{% endblock %}
+{% block page_title %}Invoice {{ invoice.invoice_number }}{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{% url 'billing:pending_orders' %}" class="text-xs font-medium text-muted-foreground hover:text-primary">← Pending Orders</a>
+    <span class="text-muted-foreground">•</span>
+    <span class="px-3 py-1 rounded-md text-xs font-bold bg-[#28375C] text-white">{{ invoice.billing_unit.billing_title }}</span>
+    <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold border {{ invoice.status|status_badge_classes }}">{{ invoice.get_status_display }}</span>
+  </div>
+  <div class="flex items-center gap-2">
+    {% if invoice.status != 'CANCELLED' and request.user|has_feature:'billing.create_invoice' %}
+      <button type="button" onclick="openModal('collectPaymentModal')" class="inline-flex items-center rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 h-9 px-4 shadow-sm cursor-pointer">+ Record Payment / Refund</button>
+    {% endif %}
+    <a href="{% url 'billing:invoice_print' invoice.pk %}" target="_blank" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">Print Receipt</a>
+    {% if invoice.status != 'CANCELLED' and request.user|has_feature:'billing.cancel_invoice' %}
+      <form method="post" action="{% url 'billing:invoice_cancel' invoice.pk %}" onsubmit="return confirm('Cancel invoice {{ invoice.invoice_number }}?')">
+        {% csrf_token %}
+        <button type="submit" class="inline-flex items-center rounded-md text-xs font-semibold border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 h-9 px-3.5 cursor-pointer">Cancel Invoice</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="space-y-4">
+    <div class="bg-card border border-border rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        {% with unit_logo=invoice.billing_unit|effective_unit_logo:hospital_logo %}
+          {% if unit_logo %}
+            <img src="{{ unit_logo }}" alt="{{ invoice.billing_unit.billing_title }}" class="h-12 w-12 rounded-lg object-contain bg-white border border-border p-1 shrink-0 shadow-sm">
+          {% else %}
+            <span class="h-12 w-12 rounded-lg bg-[#28375C] text-white inline-flex items-center justify-center font-extrabold text-sm shrink-0">{{ hospital_short_code|default:"HM" }}</span>
+          {% endif %}
+        {% endwith %}
+        <div class="min-w-0">
+          <div class="text-sm font-extrabold uppercase tracking-wide text-[#28375C] dark:text-blue-300 truncate">{{ invoice.billing_unit.billing_title }}</div>
+          {% if invoice.billing_unit.subtitle %}
+            <div class="text-[11px] text-muted-foreground truncate">{{ invoice.billing_unit.subtitle }}</div>
+          {% endif %}
+          <div class="text-[11px] text-muted-foreground truncate">
+            {% with u_addr=invoice.billing_unit.address|default:hospital_settings.address %}{% if u_addr %}{{ u_addr }}{% endif %}{% endwith %}
+            {% with u_phone=invoice.billing_unit.phone|default:hospital_settings.phone %}{% if u_phone %} • {{ u_phone }}{% endif %}{% endwith %}
+            {% if invoice.billing_unit.tax_id %} • GSTIN: {{ invoice.billing_unit.tax_id }}{% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="text-right text-xs shrink-0">
+        <div class="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Invoice Number</div>
+        <div class="text-sm font-mono font-extrabold text-foreground">{{ invoice.invoice_number }}</div>
+      </div>
+    </div>
+
+    <div class="bg-card border border-border rounded-xl p-5 shadow-sm grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+      <div><div class="text-muted-foreground">Patient</div><a href="{% url 'patients:patient_detail' invoice.patient.pk %}" class="font-bold text-primary hover:underline">{{ invoice.patient.full_name }}</a></div>
+      <div><div class="text-muted-foreground">UHID</div><div class="font-mono font-bold">{{ invoice.patient.uhid }}</div></div>
+      <div><div class="text-muted-foreground">Invoice Date</div><div class="font-semibold">{{ invoice.invoice_date|date:"d M Y" }}</div></div>
+      <div><div class="text-muted-foreground">Doctor</div><div>{{ invoice.doctor|default:"—" }}</div></div>
+    </div>
+
+    <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr>
+            <th class="py-2.5 px-4">Description</th>
+            <th class="py-2.5 px-3 text-center">Qty</th>
+            <th class="py-2.5 px-3 text-right">Unit Price</th>
+            <th class="py-2.5 px-3 text-right">Tax</th>
+            <th class="py-2.5 px-4 text-right">Line Total</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for it in invoice.items.all %}
+          <tr>
+            <td class="py-3 px-4 font-medium">{{ it.description }}</td>
+            <td class="py-3 px-3 text-center font-mono">{{ it.quantity }}</td>
+            <td class="py-3 px-3 text-right font-mono">₹{{ it.unit_price }}</td>
+            <td class="py-3 px-3 text-right font-mono">₹{{ it.line_tax }}</td>
+            <td class="py-3 px-4 text-right font-mono font-semibold">₹{{ it.line_total }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="p-4 bg-muted/20 border-t border-border flex flex-col items-end space-y-1 text-xs">
+        <div>Subtotal: <strong class="font-mono">₹{{ invoice.subtotal }}</strong></div>
+        <div>Tax: <strong class="font-mono">₹{{ invoice.tax_amount }}</strong></div>
+        <div>Discount: <strong class="font-mono text-rose-600">-₹{{ invoice.discount_amount }}</strong> {% if invoice.discount_reason %}({{ invoice.discount_reason }}){% endif %}</div>
+        <div class="text-sm font-extrabold">Net Total: <span class="font-mono">₹{{ invoice.net_total }}</span></div>
+        <div class="text-emerald-600 font-bold">Total Paid: ₹{{ invoice.paid_amount }}</div>
+        {% if invoice.refunded_amount > 0 %}
+        <div class="text-amber-600 font-semibold">Refunded: ₹{{ invoice.refunded_amount }}</div>
+        {% endif %}
+        <div class="text-rose-600 font-extrabold text-sm">Balance Due: ₹{{ invoice.due_amount }}</div>
+      </div>
+    </div>
+
+    <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+      <div class="py-2.5 px-4 bg-muted/20 border-b border-border flex flex-wrap items-center justify-between gap-2">
+        <span class="text-sm font-semibold">Payment & Receipt History ({{ invoice.payments.all|length }})</span>
+        <span class="text-xs text-muted-foreground">Net Collected: <strong class="font-mono text-emerald-600">₹{{ invoice.paid_amount }}</strong></span>
+      </div>
+      <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-muted/40 text-muted-foreground">
+          <tr>
+            <th class="py-2 px-3">Receipt</th>
+            <th class="py-2 px-3">Date</th>
+            <th class="py-2 px-3">Type</th>
+            <th class="py-2 px-3">Mode</th>
+            <th class="py-2 px-3">Ref / Notes</th>
+            <th class="py-2 px-3">Received By</th>
+            <th class="py-2 px-3 text-right">Amount</th>
+            {% if can_modify_payments %}<th class="py-2 px-3 text-right">Action</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for tx in invoice.payments.all %}
+          <tr>
+            <td class="py-2 px-3 font-mono font-semibold">{{ tx.receipt_number }}</td>
+            <td class="py-2 px-3 whitespace-nowrap">{{ tx.paid_at|date:"d M Y H:i" }}</td>
+            <td class="py-2 px-3">
+              {% if tx.transaction_type == 'REFUND' %}
+                <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">{{ tx.get_transaction_type_display }}</span>
+              {% else %}
+                <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">{{ tx.get_transaction_type_display }}</span>
+              {% endif %}
+            </td>
+            <td class="py-2 px-3">{{ tx.get_payment_mode_display }}</td>
+            <td class="py-2 px-3 text-muted-foreground">
+              <span>{{ tx.reference_no|default:"—" }}</span>
+              {% if tx.notes %}<span class="block text-[11px] text-muted-foreground/80">{{ tx.notes }}</span>{% endif %}
+            </td>
+            <td class="py-2 px-3 text-muted-foreground">{{ tx.received_by|default:"—" }}</td>
+            <td class="py-2 px-3 text-right font-mono font-bold">
+              {% if tx.transaction_type == 'REFUND' %}<span class="text-amber-600">-₹{{ tx.amount }}</span>{% else %}₹{{ tx.amount }}{% endif %}
+            </td>
+            {% if can_modify_payments %}
+            <td class="py-2 px-3 text-right">
+              <form method="post" action="{% url 'billing:transaction_delete' invoice.pk tx.pk %}" class="inline" onsubmit="return confirm('Remove receipt {{ tx.receipt_number }} (₹{{ tx.amount }}) and recalculate invoice balance?')">
+                {% csrf_token %}
+                <button type="submit" class="px-2 py-1 rounded border border-rose-500/30 text-[11px] font-medium text-rose-600 hover:bg-rose-500/10 cursor-pointer">Remove</button>
+              </form>
+            </td>
+            {% endif %}
+          </tr>
+          {% empty %}
+          <tr><td colspan="{% if can_modify_payments %}8{% else %}7{% endif %}" class="py-4 text-center text-muted-foreground">No payments recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+        {% if invoice.payments.all %}
+        <tfoot class="bg-muted/30 border-t border-border font-semibold">
+          <tr>
+            <td colspan="6" class="py-2.5 px-3 text-right text-muted-foreground">
+              Net Collected ({{ invoice.payments.all|length }} receipt{{ invoice.payments.all|length|pluralize }}{% if invoice.refunded_amount > 0 %}, less ₹{{ invoice.refunded_amount }} refunded{% endif %}):
+            </td>
+            <td class="py-2.5 px-3 text-right font-mono font-extrabold text-emerald-600">₹{{ invoice.paid_amount }}</td>
+            {% if can_modify_payments %}<td></td>{% endif %}
+          </tr>
+        </tfoot>
+        {% endif %}
+      </table>
+      </div>
+    </div>
+</div>
+
+<!-- Persistent Payment / Refund Popup Modal (Manual Close Only) -->
+{% if invoice.status != 'CANCELLED' %}
+<div id="collectPaymentModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if pay_form.errors %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Collect Payment / Refund ({{ invoice.invoice_number }})</h3>
+      <button type="button" onclick="closeModal('collectPaymentModal')" class="p-1 text-muted-foreground hover:text-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Saving...';}">
+      {% csrf_token %}
+      <div class="p-5 space-y-3 max-h-[70vh] overflow-y-auto">
+        {% if pay_form.non_field_errors %}
+        <div class="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 space-y-1">
+          {% for err in pay_form.non_field_errors %}<div>{{ err }}</div>{% endfor %}
+        </div>
+        {% endif %}
+        {% if invoice.due_amount > 0 %}
+        <div class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-xs">
+          <span>Remaining Balance: <strong class="font-mono text-rose-600">₹{{ invoice.due_amount }}</strong></span>
+          <button type="button" onclick="var f=this.closest('form');var t=f.querySelector('[name=transaction_type]');var a=f.querySelector('[name=amount]');if(t){t.value='PAYMENT';}if(a){a.value='{{ invoice.due_amount }}';}" class="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer">Fill Full Due</button>
+        </div>
+        {% endif %}
+        {% if invoice.paid_amount > 0 %}
+        <div class="p-2.5 rounded-lg bg-muted/40 border border-border flex items-center justify-between text-xs">
+          <span>Collected So Far: <strong class="font-mono text-emerald-600">₹{{ invoice.paid_amount }}</strong></span>
+          <button type="button" onclick="var f=this.closest('form');var t=f.querySelector('[name=transaction_type]');var a=f.querySelector('[name=amount]');if(t){t.value='REFUND';}if(a){a.value='{{ invoice.paid_amount }}';}" class="px-2.5 py-1 rounded border border-amber-500/40 text-amber-700 dark:text-amber-300 text-[11px] font-semibold cursor-pointer">Fill Refund</button>
+        </div>
+        {% endif %}
+        {% for field in pay_form %}
+          {% include "components/_form_field.html" with field=field %}
+        {% endfor %}
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('collectPaymentModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold cursor-pointer shadow-sm">Post Transaction</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

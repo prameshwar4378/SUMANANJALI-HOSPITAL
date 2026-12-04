@@ -1,0 +1,223 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">+</span>
+    <span>Book / Walk-In Appointment</span>
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{{ request.get_full_path }}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto">
+    {% if form.non_field_errors %}
+      <div class="mb-4 rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-medium text-rose-600">{{ form.non_field_errors|join:", " }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="lg:col-span-2 space-y-4">
+        <div class="space-y-1.5 pb-3 border-b border-border">
+          <div class="flex items-center justify-between gap-2">
+            <label class="block text-xs font-semibold">Quick Patient Lookup (UHID / Name / Phone)</label>
+            {% if request.user|has_feature:'patients.manage' %}
+              <button type="button" data-quick-new-patient class="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm cursor-pointer">
+                + Quick New Patient
+              </button>
+            {% endif %}
+          </div>
+          {% include "components/_combobox.html" with field_name="_patient_lookup" endpoint="/patients/api/search/" placeholder="Type patient name, phone, or UHID..." %}
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {% for field in form %}
+            {% if field.name == 'patient' %}
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label for="{{ field.id_for_label }}" class="block text-xs font-semibold text-foreground">
+                    {{ field.label }}
+                    {% if field.field.required %}<span class="text-rose-500">*</span>{% endif %}
+                  </label>
+                  {% if request.user|has_feature:'patients.manage' %}
+                    <button type="button" data-quick-new-patient class="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer">+ New Patient</button>
+                  {% endif %}
+                </div>
+                {{ field }}
+                {% if field.errors %}
+                  <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ field.errors|join:", " }}</p>
+                {% endif %}
+              </div>
+            {% else %}
+              <div class="{% if field.name == 'chief_reason' or field.name == 'allow_override' %}sm:col-span-2{% endif %}">
+                {% include "components/_form_field.html" with field=field %}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg border border-border bg-muted/20 text-xs">
+          <label class="flex items-center gap-2 cursor-pointer font-medium">
+            <input type="checkbox" name="immediate_checkin" value="1" class="w-4 h-4 rounded text-primary" />
+            <span>Immediate Walk-In Check-In (Token Now)</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer font-medium">
+            <input type="checkbox" name="push_consult_fee" value="1" checked class="w-4 h-4 rounded text-primary" />
+            <span>Push Consultation Fee to Billing Queue</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="bg-muted/20 border border-border rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-xs font-bold text-foreground">Doctor Slot Availability</h4>
+          <span id="slotSummaryBar" class="text-[10px] font-semibold text-muted-foreground"></span>
+        </div>
+        <p class="text-[11px] text-muted-foreground">Unit doctor is auto-selected by default. Pick date & click any green slot.</p>
+        <div id="slotGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-xs">
+          <div class="col-span-3 text-muted-foreground py-4 text-center">Loading slots...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Confirm Appointment</button>
+  </div>
+</form>
+
+<script type="application/json" id="unitDoctorsData">{{ unit_doctors_json|safe }}</script>
+<script data-modal-script>
+(function () {
+  const root = document.getElementById('globalFormModalDialog') || document;
+  const lookupRoot = root.querySelector('[data-combobox] input[name="_patient_lookup"]')?.closest('[data-combobox]');
+  const lookupHidden = root.querySelector('[data-combobox-value][name="_patient_lookup"]');
+  const lookupText = lookupRoot ? lookupRoot.querySelector('[data-combobox-input]') : null;
+  const patientSelect = root.querySelector('#id_patient');
+
+  function applySelectedPatient(p) {
+    if (!p || !p.id) return;
+    const valStr = String(p.id);
+    if (patientSelect) {
+      let opt = Array.from(patientSelect.options).find((o) => String(o.value) === valStr);
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = valStr;
+        opt.textContent = p.option_label || p.label || p.name;
+        if (patientSelect.options.length > 0 && !patientSelect.options[0].value) {
+          patientSelect.insertBefore(opt, patientSelect.options[1] || null);
+        } else {
+          patientSelect.appendChild(opt);
+        }
+      } else if (p.option_label) {
+        opt.textContent = p.option_label;
+      }
+      patientSelect.value = valStr;
+      if (window.SearchableSelect) window.SearchableSelect.refresh(patientSelect);
+      patientSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (lookupHidden && lookupText) {
+      lookupHidden.value = valStr;
+      lookupText.value = p.label || p.option_label || p.name || '';
+    }
+  }
+
+  if (lookupHidden && patientSelect) {
+    lookupHidden.addEventListener('combobox:select', (e) => {
+      if (e.detail && e.detail.id) {
+        applySelectedPatient({ id: e.detail.id, label: e.detail.label, option_label: e.detail.option_label || e.detail.label });
+      }
+    });
+  }
+
+  root.querySelectorAll('[data-quick-new-patient]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!window.FormModal || !window.FormModal.openNested) return;
+      let url = "{% url 'patients:patient_create' %}?inline=1";
+      const typed = lookupText ? lookupText.value.trim() : '';
+      if (typed && !lookupHidden?.value) {
+        const parts = typed.split(/\s+/);
+        const phonePart = parts.find((t) => /^\+?[\d\-()]{6,}$/.test(t));
+        const nameParts = parts.filter((t) => t !== phonePart);
+        if (phonePart) url += `&phone=${encodeURIComponent(phonePart)}`;
+        if (nameParts.length) url += `&name=${encodeURIComponent(nameParts.join(' '))}`;
+        if (!phonePart && !nameParts.length && /^[\d\s+\-()]{3,}$/.test(typed)) {
+          url += `&phone=${encodeURIComponent(typed)}`;
+        }
+      }
+      window.FormModal.openNested(url, {
+        size: 'md',
+        onSuccess: (data) => {
+          if (data && data.patient) {
+            applySelectedPatient(data.patient);
+          }
+        },
+      });
+    });
+  });
+
+  const doctorSelect = root.querySelector('#id_doctor');
+  const dateInput = root.querySelector('#id_appointment_date');
+  const timeInput = root.querySelector('#id_slot_time');
+  const slotGrid = root.querySelector('#slotGrid');
+  const slotSummaryBar = root.querySelector('#slotSummaryBar');
+
+  async function loadSlots() {
+    if (!doctorSelect || !dateInput || !slotGrid) return;
+    const doc = doctorSelect.value;
+    const dt = dateInput.value;
+    if (!doc || !dt) {
+      if (slotSummaryBar) slotSummaryBar.textContent = '';
+      return;
+    }
+    slotGrid.innerHTML = '<div class="col-span-3 text-muted-foreground py-4 text-center">Loading slots...</div>';
+    try {
+      const res = await fetch(`/appointments/api/slots/?doctor=${encodeURIComponent(doc)}&date=${encodeURIComponent(dt)}`);
+      const data = await res.json();
+      if (slotSummaryBar && data.summary) {
+        slotSummaryBar.innerHTML = `<span class="text-emerald-600">${data.summary.available} Free</span> • <span>${data.summary.booked} Booked</span>${data.summary.blocked ? ` • <span class="text-rose-600">${data.summary.blocked} Blocked</span>` : ''}`;
+      }
+      slotGrid.innerHTML = '';
+      if (!data.slots || !data.slots.length) {
+        slotGrid.innerHTML = '<div class="col-span-3 text-amber-600 py-4 text-center">No scheduled OPD slots on this date. Enter walk-in time manually.</div>';
+        return;
+      }
+      data.slots.forEach(s => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = s.label;
+        if (s.state === 'available') {
+          btn.className = 'py-1.5 px-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-500/20 cursor-pointer';
+          btn.addEventListener('click', () => {
+            if (timeInput) timeInput.value = s.value;
+          });
+        } else if (s.state === 'blocked') {
+          btn.disabled = true;
+          btn.className = 'py-1.5 px-2 rounded-md border border-rose-500/20 bg-rose-500/10 text-rose-500 opacity-60 cursor-not-allowed line-through';
+        } else {
+          btn.disabled = true;
+          btn.className = 'py-1.5 px-2 rounded-md border border-border bg-muted text-muted-foreground opacity-60 cursor-not-allowed';
+        }
+        slotGrid.appendChild(btn);
+      });
+    } catch (err) {
+      slotGrid.innerHTML = '<div class="col-span-3 text-rose-600 text-center py-4">Could not load slots.</div>';
+    }
+  }
+
+  if (doctorSelect) doctorSelect.addEventListener('change', loadSlots);
+  if (dateInput) dateInput.addEventListener('change', loadSlots);
+  if (window.bindUnitDoctorAutoSelect) {
+    window.bindUnitDoctorAutoSelect(root);
+  } else {
+    loadSlots();
+  }
+})();
+</script>

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Dynamic Role Builder — {{ hospital_name }}{% endblock %}
+{% block page_title %}Developer Panel — Dynamic Roles & Feature Templates{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">Create and customize dynamic role templates (e.g., Dental Super Admin, Dual-Hospital Receptionist) with any feature combination.</p>
+  <div class="flex items-center gap-2">
+    <a href="{% url 'accounts:staff_list' %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">Manage Users</a>
+    <a href="{% url 'accounts:role_create' %}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">+ Create Dynamic Role</a>
+  </div>
+</div>
+
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex items-center gap-2.5">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search dynamic roles..." class="flex-1 h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Filter</button>
+</form>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4">Role Name</th>
+          <th class="py-3 px-4">Default Units</th>
+          <th class="py-3 px-4">Enabled Features</th>
+          <th class="py-3 px-4">Assigned Users</th>
+          <th class="py-3 px-4">Status</th>
+          <th class="py-3 px-4 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for r in page_obj %}
+        <tr class="hover:bg-muted/50">
+          <td class="py-3 px-4 font-bold">{{ r.name }}{% if r.description %}<div class="text-[11px] font-normal text-muted-foreground">{{ r.description }}</div>{% endif %}</td>
+          <td class="py-3 px-4">
+            {% for u in r.default_units.all %}
+              <span class="inline-flex px-2 py-0.5 rounded bg-muted font-semibold text-[10px]">{{ u.name }}</span>
+            {% empty %}
+              <span class="text-muted-foreground">None</span>
+            {% endfor %}
+          </td>
+          <td class="py-3 px-4 font-mono font-semibold text-primary">{{ r.features|length }} features</td>
+          <td class="py-3 px-4 font-mono">{{ r.users.count }}</td>
+          <td class="py-3 px-4">
+            {% if r.is_active %}<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">Active</span>
+            {% else %}<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/20">Inactive</span>{% endif %}
+          </td>
+          <td class="py-3 px-4 text-right whitespace-nowrap space-x-2">
+            <a href="{% url 'accounts:role_edit' r.pk %}" data-modal-form data-modal-size="xl" class="font-semibold text-primary hover:underline">Edit Features</a>
+            <form method="post" action="{% url 'accounts:role_delete' r.pk %}" class="inline" onsubmit="return confirm('Delete role template {{ r.name|escapejs }}? Users keep their custom access if overridden.')">
+              {% csrf_token %}
+              <button type="submit" class="font-semibold text-rose-600 hover:underline cursor-pointer">Delete</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="py-8 text-center text-muted-foreground">No dynamic roles created yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+{% endblock %}

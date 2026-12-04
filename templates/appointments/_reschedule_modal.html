@@ -1,0 +1,51 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground">Reschedule Appointment: {{ old_apt.appointment_no }}</h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% url 'appointments:appointment_reschedule' old_apt.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
+    <div class="p-3 rounded-lg bg-muted/30 border border-border text-xs">
+      Original: <strong>{{ old_apt.patient.full_name }} ({{ old_apt.patient.uhid }})</strong> •
+      {{ old_apt.appointment_date|date:"d M Y" }} {{ old_apt.slot_time|time:"h:i A" }} • {{ old_apt.doctor.display_name }}
+    </div>
+
+    {% if form.non_field_errors %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600">{{ form.non_field_errors|join:", " }}</div>
+    {% endif %}
+
+    <div class="space-y-1.5">
+      <label class="block text-xs font-semibold">Reason for Rescheduling *</label>
+      <input type="text" name="reschedule_reason" required placeholder="e.g., Patient requested afternoon slot / Doctor OT reschedule" class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs" />
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      {% for field in form %}
+        {% include "components/_form_field.html" with field=field %}
+      {% endfor %}
+    </div>
+  </div>
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer">Confirm Reschedule</button>
+  </div>
+</form>
+
+<script type="application/json" id="unitDoctorsData">{{ unit_doctors_json|safe }}</script>
+<script data-modal-script>
+(function () {
+  const root = document.getElementById('globalFormModalDialog') || document;
+  if (window.bindUnitDoctorAutoSelect) {
+    window.bindUnitDoctorAutoSelect(root);
+  }
+})();
+</script>

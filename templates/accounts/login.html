@@ -1,0 +1,46 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Staff Login — {{ hospital_name }}</title>
+  {% include "components/_favicon.html" %}
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <script src="{% static 'js/theme.js' %}"></script>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body class="bg-muted/30 text-foreground min-h-screen flex items-center justify-center p-4">
+  <div class="w-full max-w-md bg-card border border-border rounded-xl shadow-lg overflow-hidden">
+    <div class="bg-[#28375C] text-white px-6 py-5 flex items-center gap-3.5">
+      {% if hospital_logo %}
+        <img src="{{ hospital_logo.url }}" alt="{{ hospital_name }}" class="w-12 h-12 rounded-xl object-contain bg-white p-1 shrink-0 shadow-sm">
+      {% else %}
+        <div class="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center font-extrabold text-sm tracking-tight shrink-0 ring-1 ring-white/20">{{ hospital_short_code|default:"HM" }}</div>
+      {% endif %}
+      <div class="min-w-0">
+        <div class="text-[11px] uppercase tracking-wider text-white/70 font-semibold">Unified Hospital Portal</div>
+        <h1 class="text-lg font-extrabold mt-0.5 truncate">{{ hospital_name }}</h1>
+        {% if hospital_tagline %}<p class="text-xs text-white/80 mt-0.5 truncate">{{ hospital_tagline }}</p>{% endif %}
+      </div>
+    </div>
+
+    <form method="post" class="p-6 space-y-4">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-medium text-rose-600 dark:text-rose-300">
+          {{ form.non_field_errors|join:", " }}
+        </div>
+      {% endif %}
+
+      {% for field in form %}
+        {% include "components/_form_field.html" with field=field %}
+      {% endfor %}
+
+      <button type="submit" class="w-full inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-4 shadow-sm cursor-pointer">
+        Sign In to Hospital System
+      </button>
+    </form>
+  </div>
+</body>
+</html>

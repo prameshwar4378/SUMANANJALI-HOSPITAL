@@ -1,0 +1,79 @@
+{% if name == 'dashboard' %}
+<span class="inline-flex items-center justify-center w-6 h-6 rounded-md shrink-0 {% if active %}bg-white dark:bg-slate-900 shadow-sm{% else %}bg-sky-500/15 dark:bg-sky-400/15 ring-1 ring-sky-500/25 dark:ring-sky-400/25{% endif %}">
+  <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <rect x="3" y="3" width="7" height="9" rx="1.6" class="text-sky-600 dark:text-sky-400" fill="currentColor" fill-opacity="0.25" stroke="currentColor"></rect>
+    <rect x="14" y="3" width="7" height="5" rx="1.4" class="text-amber-500 dark:text-amber-400" fill="currentColor" fill-opacity="0.3" stroke="currentColor"></rect>
+    <rect x="14" y="12" width="7" height="9" rx="1.6" class="text-emerald-600 dark:text-emerald-400" fill="currentColor" fill-opacity="0.25" stroke="currentColor"></rect>
+    <rect x="3" y="16" width="7" height="5" rx="1.4" class="text-violet-600 dark:text-violet-400" fill="currentColor" fill-opacity="0.25" stroke="currentColor"></rect>
+  </svg>
+</span>
+{% elif name == 'users' %}
+<span class="inline-flex items-center justify-center w-6 h-6 rounded-md shrink-0 bg-teal-500/15 dark:bg-teal-400/15 ring-1 ring-teal-500/25 dark:ring-teal-400/25">
+  <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <g class="text-sky-600 dark:text-sky-400">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" fill="currentColor" fill-opacity="0.2" stroke="currentColor"></path>
+      <circle cx="9" cy="7" r="4" fill="currentColor" fill-opacity="0.24" stroke="currentColor"></circle>
+    </g>
+    <g class="text-emerald-600 dark:text-emerald-400">
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" stroke="currentColor"></path>
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" stroke="currentColor"></path>
+    </g>
+  </svg>
+</span>
+{% elif name == 'tooth' %}
+<span class="inline-flex items-center justify-center w-6 h-6 rounded-md shrink-0 bg-cyan-500/15 dark:bg-cyan-400/15 ring-1 ring-cyan-500/25 dark:ring-cyan-400/25">
+  <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M7 4c-2 0-3.5 1.8-3.5 4.2 0 2.5 1.2 4.3 2 7.3.6 2.3 1 4.5 2.2 4.5 1.1 0 1.4-2.2 2.3-4.2.5-1.1 1.2-1.8 2-1.8s1.5.7 2 1.8c.9 2 1.2 4.2 2.3 4.2 1.2 0 1.6-2.2 2.2-4.5.8-3 2-4.8 2-7.3C20.5 5.8 19 4 17 4c-1.8 0-3.2 1-5 1s-3.2-1-5-1z" class="text-cyan-600 dark:text-cyan-300" fill="currentColor" fill-opacity="0.22" stroke="currentColor"></path>
+    <path d="M6.5 9c0-1.1.6-1.8 1.6-2" class="text-amber-500 dark:text-amber-300" stroke="currentColor"></path>
+    <path d="M15.6 7.8h2.2M16.7 6.7v2.2" class="text-amber-500 dark:text-amber-300" stroke="currentColor" stroke-width="1.8"></path>
+  </svg>
+</span>
+{% elif name == 'eye' %}
+<span class="inline-flex items-center justify-center w-6 h-6 rounded-md shrink-0 bg-indigo-500/15 dark:bg-indigo-400/15 ring-1 ring-indigo-500/25 dark:ring-indigo-400/25">
+  <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" class="text-indigo-600 dark:text-indigo-400" fill="currentColor" fill-opacity="0.18" stroke="currentColor"></path>
+    <circle cx="12" cy="12" r="3.4" class="text-sky-500 dark:text-cyan-400" fill="currentColor" fill-opacity="0.35" stroke="currentColor" stroke-width="1.75"></circle>
+    <circle cx="12" cy="12" r="1.25" class="text-indigo-900 dark:text-sky-100" fill="currentColor"></circle>
+  </svg>
+</span>
+{% elif name == 'receipt' %}
+<span class="inline-flex items-center justify-center w-6 h-6 rounded-md shrink-0 bg-emerald-500/15 dark:bg-emerald-400/15 ring-1 ring-emerald-500/25 dark:ring-emerald-400/25">
+  <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 2v20l3-2 2.5 2L12 20l2.5 2L17 20l3 2V2l-3 2-2.5-2L12 4 9.5 2 7 4 4 2z" class="text-emerald-600 dark:text-emerald-400" fill="currentColor" fill-opacity="0.2" stroke="currentColor"></path>
+    <path d="M8 9h8" class="text-amber-500 dark:text-amber-400" stroke="currentColor" stroke-width="2"></path>
+    <path d="M8 13h5" class="text-amber-500 dark:text-amber-400" stroke="currentColor" stroke-width="2"></path>
+    <circle cx="15.75" cy="13" r="1.15" class="text-rose-500 dark:text-rose-400" fill="currentColor"></circle>
+  </svg>
+</span>
+{% elif name == 'share' %}
+<span class="inline-flex items-center justify-center w-6 h-6 rounded-md shrink-0 bg-fuchsia-500/15 dark:bg-fuchsia-400/15 ring-1 ring-fuchsia-500/25 dark:ring-fuchsia-400/25">
+  <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M7.8 7.8l8.4 8.4" class="text-rose-500 dark:text-rose-400" stroke="currentColor"></path>
+    <path d="M7.8 16.2L17 7" class="text-violet-600 dark:text-violet-400" stroke="currentColor"></path>
+    <path d="M11.5 7H17v5.5" class="text-cyan-500 dark:text-cyan-400" stroke="currentColor"></path>
+    <circle cx="6" cy="6" r="2.4" class="text-rose-500 dark:text-rose-400" fill="currentColor" fill-opacity="0.32" stroke="currentColor"></circle>
+    <circle cx="6" cy="18" r="2.2" class="text-violet-600 dark:text-violet-400" fill="currentColor" fill-opacity="0.32" stroke="currentColor"></circle>
+    <circle cx="18" cy="18" r="2.4" class="text-amber-500 dark:text-amber-400" fill="currentColor" fill-opacity="0.32" stroke="currentColor"></circle>
+  </svg>
+</span>
+{% else %}
+<span class="inline-flex items-center justify-center w-6 h-6 rounded-md shrink-0 bg-amber-500/15 dark:bg-orange-400/15 ring-1 ring-amber-500/25 dark:ring-orange-400/25">
+  <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <g class="text-rose-600 dark:text-rose-400">
+      <line x1="4" y1="21" x2="4" y2="16" stroke="currentColor"></line>
+      <line x1="4" y1="12" x2="4" y2="3" stroke="currentColor"></line>
+      <circle cx="4" cy="14" r="2" fill="currentColor" fill-opacity="0.35" stroke="currentColor"></circle>
+    </g>
+    <g class="text-amber-500 dark:text-amber-400">
+      <line x1="12" y1="21" x2="12" y2="10" stroke="currentColor"></line>
+      <line x1="12" y1="6" x2="12" y2="3" stroke="currentColor"></line>
+      <circle cx="12" cy="8" r="2" fill="currentColor" fill-opacity="0.35" stroke="currentColor"></circle>
+    </g>
+    <g class="text-violet-600 dark:text-violet-400">
+      <line x1="20" y1="21" x2="20" y2="17" stroke="currentColor"></line>
+      <line x1="20" y1="13" x2="20" y2="3" stroke="currentColor"></line>
+      <circle cx="20" cy="15" r="2" fill="currentColor" fill-opacity="0.35" stroke="currentColor"></circle>
+    </g>
+  </svg>
+</span>
+{% endif %}

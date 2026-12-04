@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Doctor Schedules & OT Blocks — {{ hospital_name }}{% endblock %}
+{% block page_title %}Doctor Clinic Schedules & Leave / OT Blockouts{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <div class="space-y-0.5">
+    <p class="text-xs text-muted-foreground">Configure weekly doctor clinic shifts and block out leaves or Eye/Dental OT hours.</p>
+    <div class="flex flex-wrap gap-2 text-[11px]">
+      <span class="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">{{ active_shift_count }} Active Shifts</span>
+      <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 font-semibold">{{ weekly_slot_capacity }} Weekly OPD Slots</span>
+    </div>
+  </div>
+  <div class="flex items-center gap-2">
+    <button type="button" onclick="openModal('addScheduleModal')" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 cursor-pointer shadow-sm">+ Add Weekly Shift</button>
+    <button type="button" onclick="openModal('addBlockoutModal')" class="inline-flex items-center rounded-md text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 h-9 px-4 cursor-pointer shadow-sm">+ Block Leave / OT</button>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border text-sm font-semibold">Active & Paused Doctor Shifts</div>
+    <div class="overflow-x-auto max-h-[32rem]">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr><th class="py-2.5 px-3">Doctor / Dept</th><th class="py-2.5 px-3">Day</th><th class="py-2.5 px-3">Hours</th><th class="py-2.5 px-3">Capacity</th><th class="py-2.5 px-3 text-right">Manage</th></tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for sc in schedules %}
+          <tr class="hover:bg-muted/50 {% if not sc.is_active %}opacity-60{% endif %}">
+            <td class="py-2.5 px-3">
+              <div class="font-medium">{{ sc.doctor.display_name }}</div>
+              <div class="text-[10px] text-muted-foreground">{{ sc.billing_unit.name }}</div>
+            </td>
+            <td class="py-2.5 px-3">{{ sc.get_weekday_display }}</td>
+            <td class="py-2.5 px-3 font-mono">{{ sc.start_time|time:"h:i A" }}–{{ sc.end_time|time:"h:i A" }}</td>
+            <td class="py-2.5 px-3">
+              <span class="font-semibold">{{ sc.slot_capacity }} slots</span>
+              <div class="text-[10px] text-muted-foreground">{{ sc.slot_duration_minutes }}m • +{{ sc.max_walkins }} walk-in</div>
+            </td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
+              <form method="post" action="{% url 'appointments:schedule_toggle' sc.pk %}" class="inline">
+                {% csrf_token %}
+                <button type="submit" class="text-[11px] font-semibold {% if sc.is_active %}text-amber-600{% else %}text-emerald-600{% endif %} hover:underline cursor-pointer">{% if sc.is_active %}Pause{% else %}Resume{% endif %}</button>
+              </form>
+              <form method="post" action="{% url 'appointments:schedule_delete' sc.pk %}" class="inline" onsubmit="return confirm('Remove this clinic shift?')">
+                {% csrf_token %}
+                <button type="submit" class="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border text-sm font-semibold">Upcoming / Recent Leaves & OT Blocks</div>
+    <div class="overflow-x-auto max-h-[32rem]">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr><th class="py-2.5 px-3">Date</th><th class="py-2.5 px-3">Doctor</th><th class="py-2.5 px-3">Type</th><th class="py-2.5 px-3">Reason</th><th class="py-2.5 px-3 text-right">Remove</th></tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for bk in blockouts %}
+          <tr class="hover:bg-muted/50">
+            <td class="py-2.5 px-3 font-mono">{{ bk.block_date|date:"d M Y" }} {% if bk.start_time %}{{ bk.start_time|time:"H:i" }}–{{ bk.end_time|time:"H:i" }}{% else %}(Full Day){% endif %}</td>
+            <td class="py-2.5 px-3 font-medium">{{ bk.doctor.display_name }}</td>
+            <td class="py-2.5 px-3">{{ bk.get_block_type_display }}</td>
+            <td class="py-2.5 px-3 text-muted-foreground">{{ bk.reason|default:"—" }}</td>
+            <td class="py-2.5 px-3 text-right">
+              <form method="post" action="{% url 'appointments:blockout_delete' bk.pk %}" class="inline" onsubmit="return confirm('Remove this leave / OT blockout?')">
+                {% csrf_token %}
+                <button type="submit" class="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer">Remove</button>
+              </form>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="py-6 text-center text-muted-foreground">No leave/OT blocks scheduled.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Add Shift Modal (Manual Close Only) -->
+<div id="addScheduleModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if schedule_form.errors %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Add Weekly Clinic Shift</h3>
+      <button type="button" onclick="closeModal('addScheduleModal')" class="p-1 text-muted-foreground hover:text-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="form_kind" value="schedule">
+      <div class="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[70vh] overflow-y-auto">
+        {% for field in schedule_form %}
+          {% include "components/_form_field.html" with field=field %}
+        {% endfor %}
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('addScheduleModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Save Shift</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Add Leave / OT Blockout Modal (Manual Close Only) -->
+<div id="addBlockoutModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if blockout_form.errors %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
+      <h3 class="text-sm font-bold">Block Doctor Leave / Surgery OT Hours</h3>
+      <button type="button" onclick="closeModal('addBlockoutModal')" class="p-1 text-muted-foreground hover:text-foreground cursor-pointer">✕</button>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="form_kind" value="blockout">
+      <div class="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[70vh] overflow-y-auto">
+        {% for field in blockout_form %}
+          {% include "components/_form_field.html" with field=field %}
+        {% endfor %}
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('addBlockoutModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
+        <button type="submit" class="h-9 px-5 rounded-md bg-rose-600 text-white text-xs font-semibold cursor-pointer">Block Slots</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script type="application/json" id="unitDoctorsData">{{ unit_doctors_json|safe }}</script>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const scheduleModal = document.getElementById('addScheduleModal');
+  if (scheduleModal && window.bindUnitDoctorAutoSelect) {
+    window.bindUnitDoctorAutoSelect(scheduleModal, {
+      dataSelector: '#unitDoctorsData',
+    });
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% load ui_tags %}
+<!-- Service / Tariff Revenue Breakdown -->
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 bg-muted/20 border-b border-border flex flex-wrap items-center justify-between gap-2">
+    <span class="text-sm font-semibold">Procedure &amp; Service Catalog Revenue ({{ service_revenue|length }} services)</span>
+    <span class="text-[11px] text-muted-foreground">Aggregated from filtered invoices</span>
+  </div>
+  <div class="overflow-x-auto max-h-96 overflow-y-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white sticky top-0">
+        <tr>
+          <th class="py-2.5 px-4">Billing Title</th>
+          <th class="py-2.5 px-3">Code</th>
+          <th class="py-2.5 px-3">Service / Procedure</th>
+          <th class="py-2.5 px-3">Category</th>
+          <th class="py-2.5 px-3 text-center">Qty</th>
+          <th class="py-2.5 px-3 text-right">Tax</th>
+          <th class="py-2.5 px-3 text-right">Revenue (₹)</th>
+          <th class="py-2.5 px-4 text-right">Share</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for s in service_revenue %}
+        <tr class="hover:bg-muted/40">
+          <td class="py-2.5 px-4 font-medium">{{ s.unit_title }}</td>
+          <td class="py-2.5 px-3 font-mono font-semibold">{{ s.code }}</td>
+          <td class="py-2.5 px-3 font-semibold">{{ s.name }}</td>
+          <td class="py-2.5 px-3 text-muted-foreground">{{ s.category }}</td>
+          <td class="py-2.5 px-3 text-center font-mono">{{ s.qty }}</td>
+          <td class="py-2.5 px-3 text-right font-mono">₹{{ s.tax }}</td>
+          <td class="py-2.5 px-3 text-right font-mono font-bold text-primary">₹{{ s.revenue }}</td>
+          <td class="py-2.5 px-4 text-right font-mono text-muted-foreground">{{ s.share_pct }}%</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="py-8 text-center text-muted-foreground">No billed service items in selected filter range.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Invoices Register -->
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 bg-muted/20 border-b border-border flex flex-wrap items-center justify-between gap-2">
+    <span class="text-sm font-semibold">Invoices Register (Showing up to {{ invoices|length }})</span>
+    <span class="text-xs font-mono font-bold text-foreground">Net: ₹{{ kpis.net_billed }}</span>
+  </div>
+  <div class="overflow-x-auto max-h-96 overflow-y-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white sticky top-0">
+        <tr>
+          <th class="py-2.5 px-3">Invoice No</th>
+          <th class="py-2.5 px-3">Date</th>
+          <th class="py-2.5 px-3">Billing Title</th>
+          <th class="py-2.5 px-3">Patient</th>
+          <th class="py-2.5 px-3">Doctor</th>
+          <th class="py-2.5 px-3 text-right">Net Total</th>
+          <th class="py-2.5 px-3 text-right">Paid</th>
+          <th class="py-2.5 px-3 text-right">Due</th>
+          <th class="py-2.5 px-3">Status</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for inv in invoices %}
+        <tr class="hover:bg-muted/40">
+          <td class="py-2 px-3 font-mono font-bold"><a href="{% url 'billing:invoice_detail' inv.pk %}" class="text-primary hover:underline">{{ inv.invoice_number }}</a></td>
+          <td class="py-2 px-3 whitespace-nowrap">{{ inv.invoice_date|date:"d M Y" }}</td>
+          <td class="py-2 px-3 font-medium">{{ inv.billing_unit.billing_title }}</td>
+          <td class="py-2 px-3">
+            <a href="{% url 'patients:patient_detail' inv.patient.pk %}" class="font-semibold hover:underline">{{ inv.patient.full_name }}</a>
+            <div class="text-[10px] text-muted-foreground">{{ inv.patient.uhid }}</div>
+          </td>
+          <td class="py-2 px-3">{{ inv.doctor.display_name|default:"—" }}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold">₹{{ inv.net_total }}</td>
+          <td class="py-2 px-3 text-right font-mono text-emerald-600">₹{{ inv.paid_amount }}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold {% if inv.due_amount > 0 %}text-rose-600{% else %}text-muted-foreground{% endif %}">₹{{ inv.due_amount }}</td>
+          <td class="py-2 px-3"><span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ inv.status|status_badge_classes }}">{{ inv.get_status_display }}</span></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" class="py-8 text-center text-muted-foreground">No invoices match selected filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Payment & Refund Receipts Ledger -->
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 bg-muted/20 border-b border-border flex flex-wrap items-center justify-between gap-2">
+    <span class="text-sm font-semibold">Payment Receipts &amp; Refunds Ledger ({{ transactions|length }})</span>
+    <span class="text-xs font-mono font-bold text-emerald-600">Net Collected in Range: ₹{{ kpis.total_collected }}</span>
+  </div>
+  <div class="overflow-x-auto max-h-96 overflow-y-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white sticky top-0">
+        <tr>
+          <th class="py-2.5 px-3">Receipt No</th>
+          <th class="py-2.5 px-3">Date / Time</th>
+          <th class="py-2.5 px-3">Invoice</th>
+          <th class="py-2.5 px-3">Patient</th>
+          <th class="py-2.5 px-3">Type</th>
+          <th class="py-2.5 px-3">Mode</th>
+          <th class="py-2.5 px-3">Ref</th>
+          <th class="py-2.5 px-3">Received By</th>
+          <th class="py-2.5 px-3 text-right">Amount</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for tx in transactions %}
+        <tr class="hover:bg-muted/40">
+          <td class="py-2 px-3 font-mono font-semibold">{{ tx.receipt_number }}</td>
+          <td class="py-2 px-3 whitespace-nowrap">{{ tx.paid_at|date:"d M Y H:i" }}</td>
+          <td class="py-2 px-3 font-mono"><a href="{% url 'billing:invoice_detail' tx.invoice.pk %}" class="text-primary hover:underline">{{ tx.invoice.invoice_number }}</a></td>
+          <td class="py-2 px-3">{{ tx.invoice.patient.full_name }} <span class="text-[10px] text-muted-foreground">({{ tx.invoice.patient.uhid }})</span></td>
+          <td class="py-2 px-3">{{ tx.get_transaction_type_display }}</td>
+          <td class="py-2 px-3 font-semibold">{{ tx.get_payment_mode_display }}</td>
+          <td class="py-2 px-3 text-muted-foreground">{{ tx.reference_no|default:"—" }}</td>
+          <td class="py-2 px-3">{{ tx.received_by.display_name|default:"—" }}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold {% if tx.transaction_type == 'REFUND' %}text-amber-600{% else %}text-emerald-600{% endif %}">
+            {% if tx.transaction_type == 'REFUND' %}-₹{{ tx.amount }}{% else %}₹{{ tx.amount }}{% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" class="py-8 text-center text-muted-foreground">No receipts or refunds recorded in selected filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

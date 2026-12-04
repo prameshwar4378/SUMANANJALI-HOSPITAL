@@ -1,0 +1,124 @@
+{% load static ui_tags %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ invoice.invoice_number }} — {{ invoice.billing_unit.billing_title }}</title>
+  {% include "components/_favicon.html" %}
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/print.css' %}">
+</head>
+<body class="bg-gray-100 p-4 sm:p-8 text-gray-900">
+  <div class="max-w-3xl mx-auto mb-4 flex justify-between items-center no-print">
+    <a href="{% url 'billing:invoice_detail' invoice.pk %}" class="px-3 py-1.5 rounded bg-white border text-xs font-semibold">← Back to Invoice</a>
+    <button onclick="window.print()" class="px-4 py-1.5 rounded bg-[#28375C] text-white text-xs font-semibold cursor-pointer">Print Receipt</button>
+  </div>
+
+  <div class="print-sheet max-w-3xl mx-auto bg-white border border-gray-300 rounded-lg p-6 sm:p-8 shadow-sm space-y-5">
+    <!-- Unit-Specific Billing Title Header -->
+    <div class="border-b-2 border-gray-800 pb-4 flex items-start justify-between gap-4">
+      <div class="flex items-start gap-3.5">
+        {% with print_logo=invoice.billing_unit|effective_unit_logo:hospital_logo %}
+          {% if print_logo %}
+            <img src="{{ print_logo }}" alt="{{ invoice.billing_unit.billing_title }}" class="h-16 w-16 rounded-lg object-contain border border-gray-200 bg-white p-1 shrink-0">
+          {% endif %}
+        {% endwith %}
+        <div>
+          <h1 class="text-xl font-extrabold tracking-tight uppercase" style="color: {{ invoice.billing_unit.accent_color }};">
+            {{ invoice.billing_unit.billing_title }}
+          </h1>
+          {% if invoice.billing_unit.subtitle %}
+            <div class="text-xs font-medium text-gray-600">{{ invoice.billing_unit.subtitle }}</div>
+          {% endif %}
+          <div class="text-[11px] text-gray-600 mt-1">{{ invoice.billing_unit.address|default:hospital_settings.address }}</div>
+          <div class="text-[11px] text-gray-600">
+            {% with unit_phone=invoice.billing_unit.phone|default:hospital_settings.phone %}
+              {% if unit_phone %}Phone: {{ unit_phone }}{% endif %}
+            {% endwith %}
+            {% if invoice.billing_unit.registration_no %} • Reg: {{ invoice.billing_unit.registration_no }}{% endif %}
+            {% if invoice.billing_unit.tax_id %} • GSTIN: {{ invoice.billing_unit.tax_id }}{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="text-right text-xs shrink-0">
+        <div class="text-[11px] uppercase tracking-wider font-bold text-gray-500">Tax / Service Invoice</div>
+        <div class="text-base font-extrabold font-mono">{{ invoice.invoice_number }}</div>
+        <div>Date: <strong>{{ invoice.invoice_date|date:"d M Y" }}</strong></div>
+        <div>Status: <strong class="uppercase">{{ invoice.get_status_display }}</strong></div>
+      </div>
+    </div>
+
+    <!-- Patient & Visit Info -->
+    <div class="grid grid-cols-2 gap-4 bg-gray-50 border border-gray-200 rounded p-3 text-xs">
+      <div class="space-y-0.5">
+        <div><span class="text-gray-500">Patient Name:</span> <strong>{{ invoice.patient.full_name }}</strong></div>
+        <div><span class="text-gray-500">UHID:</span> <strong class="font-mono">{{ invoice.patient.uhid }}</strong></div>
+        <div><span class="text-gray-500">Age / Gender:</span> {{ invoice.patient.display_age }} / {{ invoice.patient.get_gender_display }}</div>
+      </div>
+      <div class="space-y-0.5">
+        <div><span class="text-gray-500">Phone:</span> {{ invoice.patient.phone }}</div>
+        <div><span class="text-gray-500">Doctor:</span> {{ invoice.doctor|default:"—" }}</div>
+        <div><span class="text-gray-500">Billed By:</span> {{ invoice.created_by|default:"—" }}</div>
+      </div>
+    </div>
+
+    <!-- Items -->
+    <table class="w-full text-xs border-collapse border border-gray-300">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-2 px-3 text-left border border-gray-300">#</th>
+          <th class="py-2 px-3 text-left border border-gray-300">Particulars</th>
+          <th class="py-2 px-3 text-center border border-gray-300">Qty</th>
+          <th class="py-2 px-3 text-right border border-gray-300">Rate (₹)</th>
+          <th class="py-2 px-3 text-right border border-gray-300">Tax (₹)</th>
+          <th class="py-2 px-3 text-right border border-gray-300">Amount (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in invoice.items.all %}
+        <tr>
+          <td class="py-2 px-3 border border-gray-200">{{ forloop.counter }}</td>
+          <td class="py-2 px-3 border border-gray-200 font-medium">{{ it.description }}</td>
+          <td class="py-2 px-3 border border-gray-200 text-center font-mono">{{ it.quantity }}</td>
+          <td class="py-2 px-3 border border-gray-200 text-right font-mono">{{ it.unit_price }}</td>
+          <td class="py-2 px-3 border border-gray-200 text-right font-mono">{{ it.line_tax }}</td>
+          <td class="py-2 px-3 border border-gray-200 text-right font-mono font-semibold">{{ it.line_total }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <!-- Summary -->
+    <div class="flex justify-between items-start gap-4 text-xs">
+      <div class="space-y-1 max-w-sm">
+        {% if invoice.payments.exists %}
+        <div class="font-bold">Payment Receipts:</div>
+        {% for tx in invoice.payments.all %}
+          <div class="text-[11px] text-gray-700">{{ tx.receipt_number }} — {{ tx.get_payment_mode_display }}: ₹{{ tx.amount }} ({{ tx.paid_at|date:"d/m/y" }})</div>
+        {% endfor %}
+        {% endif %}
+      </div>
+
+      <div class="w-60 space-y-1 text-right">
+        <div class="flex justify-between"><span>Subtotal:</span><span class="font-mono">₹{{ invoice.subtotal }}</span></div>
+        <div class="flex justify-between"><span>Tax:</span><span class="font-mono">₹{{ invoice.tax_amount }}</span></div>
+        {% if invoice.discount_amount > 0 %}
+        <div class="flex justify-between text-red-700"><span>Discount:</span><span class="font-mono">-₹{{ invoice.discount_amount }}</span></div>
+        {% endif %}
+        <div class="flex justify-between font-bold text-sm border-t border-gray-400 pt-1"><span>Net Payable:</span><span class="font-mono">₹{{ invoice.net_total }}</span></div>
+        <div class="flex justify-between font-semibold text-emerald-700"><span>Paid:</span><span class="font-mono">₹{{ invoice.paid_amount }}</span></div>
+        <div class="flex justify-between font-bold text-red-700"><span>Balance Due:</span><span class="font-mono">₹{{ invoice.due_amount }}</span></div>
+      </div>
+    </div>
+
+    <div class="border-t border-gray-300 pt-4 flex justify-between items-end text-[11px] text-gray-600">
+      <div>{{ invoice.billing_unit.footer_notes }}</div>
+      <div class="text-right">
+        <div class="h-8"></div>
+        <div class="border-t border-gray-400 pt-1 font-semibold">Authorized Signatory</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,171 @@
+{% load ui_tags %}
+<!-- Revenue by Separate Billing Title -->
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 bg-muted/20 border-b border-border flex flex-wrap items-center justify-between gap-2">
+    <span class="text-sm font-semibold">Revenue &amp; Pending Breakdown by Billing Title ({{ from_date }} to {{ to_date }})</span>
+    <span class="text-[11px] text-muted-foreground">Shows period billing/collections + live Actual vs Partial pending</span>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4">Billing Title</th>
+          <th class="py-3 px-3 text-center">Invoices</th>
+          <th class="py-3 px-3 text-right">Gross (₹)</th>
+          <th class="py-3 px-3 text-right">Discount (₹)</th>
+          <th class="py-3 px-3 text-right">Tax (₹)</th>
+          <th class="py-3 px-3 text-right">Net Billed (₹)</th>
+          <th class="py-3 px-3 text-right">Collected (₹)</th>
+          <th class="py-3 px-3 text-right">Actual Pending</th>
+          <th class="py-3 px-3 text-right">Partial Due</th>
+          <th class="py-3 px-4 text-right">Total Pending</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for row in unit_revenue %}
+        <tr class="hover:bg-muted/40">
+          <td class="py-3 px-4 font-bold text-[#28375C] dark:text-blue-300">{{ row.unit.billing_title }}</td>
+          <td class="py-3 px-3 text-center font-mono">{{ row.count }}</td>
+          <td class="py-3 px-3 text-right font-mono">₹{{ row.gross }}</td>
+          <td class="py-3 px-3 text-right font-mono text-rose-600">₹{{ row.discount }}</td>
+          <td class="py-3 px-3 text-right font-mono text-muted-foreground">₹{{ row.tax }}</td>
+          <td class="py-3 px-3 text-right font-mono font-bold">₹{{ row.net }}</td>
+          <td class="py-3 px-3 text-right font-mono font-bold text-emerald-600">₹{{ row.collected }}</td>
+          <td class="py-3 px-3 text-right font-mono font-semibold text-rose-600">₹{{ row.actual_pending }}</td>
+          <td class="py-3 px-3 text-right font-mono font-semibold text-amber-600">₹{{ row.partial_due }}</td>
+          <td class="py-3 px-4 text-right font-mono font-extrabold text-rose-600">₹{{ row.total_pending }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="bg-muted/30 font-extrabold border-t border-border">
+          <td class="py-3 px-4">Combined Hospital Total</td>
+          <td class="py-3 px-3 text-center font-mono">{{ grand_totals.count }}</td>
+          <td class="py-3 px-3 text-right font-mono">₹{{ grand_totals.gross }}</td>
+          <td class="py-3 px-3 text-right font-mono text-rose-600">₹{{ grand_totals.discount }}</td>
+          <td class="py-3 px-3 text-right font-mono">₹{{ grand_totals.tax }}</td>
+          <td class="py-3 px-3 text-right font-mono">₹{{ grand_totals.net }}</td>
+          <td class="py-3 px-3 text-right font-mono text-emerald-600">₹{{ grand_totals.paid }}</td>
+          <td class="py-3 px-3 text-right font-mono text-rose-600">₹{{ grand_totals.actual_pending }}</td>
+          <td class="py-3 px-3 text-right font-mono text-amber-600">₹{{ grand_totals.partial_due }}</td>
+          <td class="py-3 px-4 text-right font-mono text-rose-600">₹{{ grand_totals.total_pending }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Payment Modes & OPD Performance -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border text-sm font-semibold">Collections by Payment Mode</div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white">
+          <tr><th class="py-2.5 px-4">Mode</th><th class="py-2.5 px-3 text-center">Transactions</th><th class="py-2.5 px-3">Share</th><th class="py-2.5 px-4 text-right">Amount</th></tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for m in mode_totals %}
+          <tr>
+            <td class="py-2.5 px-4 font-semibold">{{ m.payment_mode_label }}</td>
+            <td class="py-2.5 px-3 text-center font-mono">{{ m.count }}</td>
+            <td class="py-2.5 px-3 w-36">
+              <div class="flex items-center gap-2">
+                <div class="flex-1 h-1.5 rounded-full bg-muted overflow-hidden"><div class="h-full bg-emerald-600" style="width: {{ m.pct }}%"></div></div>
+                <span class="font-mono text-[10px] text-muted-foreground">{{ m.pct }}%</span>
+              </div>
+            </td>
+            <td class="py-2.5 px-4 text-right font-mono font-bold text-emerald-600">₹{{ m.total }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" class="py-6 text-center text-muted-foreground">No payments in selected range.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden flex flex-col justify-between">
+    <div>
+      <div class="py-3 px-4 bg-muted/20 border-b border-border text-sm font-semibold">OPD Appointment &amp; Wait-Time Performance</div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-[#28375C] text-white">
+            <tr><th class="py-2.5 px-3">Department</th><th class="py-2.5 px-3 text-center">Total</th><th class="py-2.5 px-3 text-center">Done</th><th class="py-2.5 px-3 text-center">No-Show</th><th class="py-2.5 px-3 text-right">Avg Wait</th></tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            {% for a in apt_stats %}
+            <tr>
+              <td class="py-2.5 px-3 font-semibold">{{ a.unit.name }}</td>
+              <td class="py-2.5 px-3 text-center font-mono">{{ a.total }}</td>
+              <td class="py-2.5 px-3 text-center font-mono text-emerald-600">{{ a.completed }}</td>
+              <td class="py-2.5 px-3 text-center font-mono text-rose-600">{{ a.no_show }}</td>
+              <td class="py-2.5 px-3 text-right font-mono">{% if a.avg_wait is not None %}{{ a.avg_wait }} mins{% else %}—{% endif %}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="py-6 text-center text-muted-foreground">No clinical units in selected scope.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="p-3 border-t border-border text-xs text-muted-foreground flex flex-wrap justify-between gap-2 bg-muted/10">
+      {% if dental_ops %}
+        <span>Active Dental Lab Orders Pending: <strong class="text-foreground">{{ lab_pending }}</strong></span>
+      {% endif %}
+      {% if eye_ops %}
+        <span>Eye OT Records in Period: {% for ss in surgeries_summary %}<strong class="text-foreground ml-1">{{ ss.status }}: {{ ss.count }}</strong>{% empty %}0{% endfor %}</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Daily Trend & Top Pending Dues -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border text-sm font-semibold">Day-Wise Billed &amp; Collected Trend</div>
+    <div class="overflow-x-auto max-h-80 overflow-y-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white sticky top-0">
+          <tr><th class="py-2.5 px-4">Date</th><th class="py-2.5 px-3 text-center">Invoices</th><th class="py-2.5 px-3 text-right">Billed</th><th class="py-2.5 px-4 text-right">Collected</th></tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for d in daily_series %}
+          <tr class="hover:bg-muted/40">
+            <td class="py-2 px-4 font-semibold">{{ d.date|date:"d M Y" }}</td>
+            <td class="py-2 px-3 text-center font-mono">{{ d.invoices }}</td>
+            <td class="py-2 px-3 text-right font-mono">₹{{ d.billed }}</td>
+            <td class="py-2 px-4 text-right font-mono font-bold text-emerald-600">₹{{ d.collected }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" class="py-6 text-center text-muted-foreground">No billing activity in selected range.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border flex items-center justify-between">
+      <span class="text-sm font-semibold">Top Outstanding Dues</span>
+      <a href="?{% query_transform tab='dues' export='' scope='' %}" class="text-xs font-semibold text-primary hover:underline">Full Dues Register →</a>
+    </div>
+    <div class="overflow-x-auto max-h-80 overflow-y-auto">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-[#28375C] text-white sticky top-0">
+          <tr><th class="py-2.5 px-3">Invoice</th><th class="py-2.5 px-3">Patient</th><th class="py-2.5 px-3">Type</th><th class="py-2.5 px-3 text-right">Due</th></tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          {% for inv in pending_due_invoices|slice:":15" %}
+          <tr class="hover:bg-muted/40">
+            <td class="py-2 px-3 font-mono font-bold"><a href="{% url 'billing:invoice_detail' inv.pk %}" class="text-primary hover:underline">{{ inv.invoice_number }}</a></td>
+            <td class="py-2 px-3">{{ inv.patient.full_name }} <span class="text-[10px] text-muted-foreground">({{ inv.patient.phone }})</span></td>
+            <td class="py-2 px-3"><span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ inv.status|status_badge_classes }}">{{ inv.get_status_display }}</span></td>
+            <td class="py-2 px-3 text-right font-mono font-bold text-rose-600">₹{{ inv.due_amount }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" class="py-6 text-center text-muted-foreground">No pending invoice dues.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

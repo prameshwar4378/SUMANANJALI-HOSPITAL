@@ -1,0 +1,58 @@
+<!-- Demographics Summary -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+    <div class="font-bold text-sm text-[#28375C] dark:text-blue-300 border-b border-border pb-2">Gender Breakdown ({{ patient_stats.new_count }} UHIDs)</div>
+    {% for g in patient_stats.gender_rows %}
+      <div class="flex justify-between"><span>{{ g.label }}</span><strong class="font-mono">{{ g.count }}</strong></div>
+    {% endfor %}
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+    <div class="font-bold text-sm text-[#28375C] dark:text-blue-300 border-b border-border pb-2">Age Brackets</div>
+    {% for a in patient_stats.age_rows %}
+      <div class="flex justify-between"><span>{{ a.label }}</span><strong class="font-mono">{{ a.count }}</strong></div>
+    {% endfor %}
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
+    <div class="font-bold text-sm text-[#28375C] dark:text-blue-300 border-b border-border pb-2">Top Cities / Locations</div>
+    {% for c in patient_stats.city_rows %}
+      <div class="flex justify-between"><span>{{ c.label }}</span><strong class="font-mono">{{ c.count }}</strong></div>
+    {% empty %}
+      <div class="text-muted-foreground">No registrations in selected period.</div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- New Patient Registrations Table -->
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 bg-muted/20 border-b border-border text-sm font-semibold">Registered Patients in Selected Range ({{ patient_stats.new_count }})</div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-2.5 px-4">UHID</th>
+          <th class="py-2.5 px-3">Patient Name</th>
+          <th class="py-2.5 px-3">Gender / Age</th>
+          <th class="py-2.5 px-3">Phone</th>
+          <th class="py-2.5 px-3">City</th>
+          <th class="py-2.5 px-4">Registered On</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for pt in new_patients %}
+        <tr class="hover:bg-muted/40">
+          <td class="py-2.5 px-4 font-mono font-bold"><a href="{% url 'patients:patient_detail' pt.pk %}" class="text-primary hover:underline">{{ pt.uhid }}</a></td>
+          <td class="py-2.5 px-3 font-semibold"><a href="{% url 'patients:patient_detail' pt.pk %}" class="hover:underline">{{ pt.full_name }}</a></td>
+          <td class="py-2.5 px-3">{{ pt.get_gender_display }} • {{ pt.display_age }}</td>
+          <td class="py-2.5 px-3 font-mono">{{ pt.phone }}</td>
+          <td class="py-2.5 px-3">{{ pt.city|default:"—" }}</td>
+          <td class="py-2.5 px-4 whitespace-nowrap">{{ pt.created_at|date:"d M Y, h:i A" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="py-8 text-center text-muted-foreground">No new patient registrations in selected filter range.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

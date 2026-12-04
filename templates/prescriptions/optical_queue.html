@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Opticals Rx Queue — {{ hospital_name }}{% endblock %}
+{% block page_title %}Opticals — Shared Eye Glass & Contact Lens Prescriptions{% endblock %}
+
+{% block content %}
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search Rx No, UHID, Patient, Phone..." class="flex-1 min-w-[200px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <div class="w-48">
+    <select name="status" class="w-full h-9 text-xs">
+      <option value="ALL" {% if status_filter == 'ALL' %}selected{% endif %}>All Statuses</option>
+      {% for val, lbl in status_choices %}<option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Apply Filter</button>
+</form>
+
+<div class="space-y-3">
+  {% for orx in page_obj %}
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+      <div>
+        <span class="font-mono font-bold text-sm text-[#28375C] dark:text-blue-300">{{ orx.rx_number }}</span>
+        <span class="ml-2 px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 font-semibold">{{ orx.get_lens_type_display }}</span>
+        <span class="ml-2 font-bold">{{ orx.patient.full_name }}</span> ({{ orx.patient.uhid }} • {{ orx.patient.phone }})
+        <div class="text-[11px] text-muted-foreground mt-0.5">Prescribed by {{ orx.prescribed_by.display_name }} on {{ orx.created_at|date:"d M Y" }} • IPD: {{ orx.ipd_mm|default:"—" }}</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex px-2.5 py-0.5 rounded-full font-semibold border {{ orx.order_status|status_badge_classes }}">{{ orx.get_order_status_display }}</span>
+        <a href="{% url 'prescriptions:optical_rx_print' orx.pk %}" target="_blank" class="px-2.5 py-1 rounded border border-input hover:bg-muted font-semibold">Print Rx</a>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-center border-collapse border border-border">
+        <thead class="bg-[#28375C] text-white">
+          <tr>
+            <th class="py-1.5 px-2">Eye</th><th class="py-1.5 px-2">SPH</th><th class="py-1.5 px-2">CYL</th><th class="py-1.5 px-2">AXIS</th><th class="py-1.5 px-2">Dist VA</th><th class="py-1.5 px-2">Near ADD</th><th class="py-1.5 px-2">Near VA</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border font-mono">
+          <tr>
+            <td class="py-1.5 px-2 font-sans font-bold">Right (OD)</td>
+            <td>{{ orx.od_dist_sph|default:"—" }}</td><td>{{ orx.od_dist_cyl|default:"—" }}</td><td>{{ orx.od_dist_axis|default:"—" }}</td><td>{{ orx.od_dist_va|default:"—" }}</td><td>{{ orx.od_near_add|default:"—" }}</td><td>{{ orx.od_near_va|default:"—" }}</td>
+          </tr>
+          <tr>
+            <td class="py-1.5 px-2 font-sans font-bold">Left (OS)</td>
+            <td>{{ orx.os_dist_sph|default:"—" }}</td><td>{{ orx.os_dist_cyl|default:"—" }}</td><td>{{ orx.os_dist_axis|default:"—" }}</td><td>{{ orx.os_dist_va|default:"—" }}</td><td>{{ orx.os_near_add|default:"—" }}</td><td>{{ orx.os_near_va|default:"—" }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    {% if orx.remarks %}<div class="text-[11px] text-muted-foreground"><strong>Remarks:</strong> {{ orx.remarks }}</div>{% endif %}
+
+    <form method="post" action="{% url 'prescriptions:optical_status' orx.pk %}" class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="text" name="optical_notes" value="{{ orx.optical_notes }}" placeholder="Frame / fitting lab note..." class="h-8 px-2.5 rounded border border-input bg-background text-xs w-56" />
+      <select name="order_status" data-no-search class="h-8 px-2 rounded border border-input bg-background text-xs">
+        {% for val, lbl in status_choices %}<option value="{{ val }}" {% if orx.order_status == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+      </select>
+      {% if orx.order_status == 'PENDING' %}
+        <button type="submit" class="h-8 px-2.5 rounded border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Save</button>
+        <button type="submit" onclick="this.form.querySelector('[name=order_status]').value='ORDERED';" class="h-8 px-3.5 rounded bg-primary hover:bg-primary/90 text-primary-foreground font-semibold cursor-pointer shadow-sm">Order Frame →</button>
+      {% elif orx.order_status == 'ORDERED' %}
+        <button type="submit" class="h-8 px-2.5 rounded border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Save</button>
+        <button type="submit" onclick="this.form.querySelector('[name=order_status]').value='READY';" class="h-8 px-3.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer shadow-sm">Mark Ready →</button>
+      {% elif orx.order_status == 'READY' %}
+        <button type="submit" class="h-8 px-2.5 rounded border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Save</button>
+        <button type="submit" onclick="this.form.querySelector('[name=order_status]').value='DELIVERED';" class="h-8 px-3.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer shadow-sm">✓ Mark Delivered</button>
+      {% else %}
+        <button type="submit" class="h-8 px-3.5 rounded bg-primary text-primary-foreground font-semibold cursor-pointer">Update</button>
+      {% endif %}
+    </form>
+  </div>
+  {% empty %}
+  <div class="bg-card border border-border rounded-xl p-8 text-center text-xs text-muted-foreground">No optical prescriptions found.</div>
+  {% endfor %}
+</div>
+{% include "components/_pagination.html" with page_obj=page_obj %}
+{% endblock %}

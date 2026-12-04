@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Users & Access Control — {{ hospital_name }}{% endblock %}
+{% block page_title %}User Accounts, Units & Dynamic Feature Access{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">Create users with manual feature permissions and hospital unit scopes (Dental-only, Eye-only, or Multi-Hospital).</p>
+  <div class="flex items-center gap-2">
+    {% if request.user.is_full_developer or request.user|has_feature:'admin.roles' %}
+      <a href="{% url 'accounts:role_list' %}" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">Dynamic Role Builder</a>
+    {% endif %}
+    <a href="{% url 'accounts:staff_create' %}" data-modal-form data-modal-size="xl" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">+ Create User</a>
+  </div>
+</div>
+
+<form method="get" class="bg-card p-3.5 sm:p-4 rounded-xl border border-border shadow-sm space-y-3">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+    <div class="relative flex items-center sm:col-span-2">
+      <input type="text" name="q" value="{{ q }}" placeholder="Search name, username, job title, phone..." class="w-full pl-3 pr-3 h-9 text-xs rounded-md border border-input bg-background shadow-sm" />
+    </div>
+    <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+      <select name="role" class="w-full h-9 bg-transparent text-xs font-medium cursor-pointer">
+        <option value="ALL">All Role Templates</option>
+        {% for r in dynamic_roles %}
+          <option value="{{ r.pk }}" {% if role_filter == r.pk|stringformat:"s" %}selected{% endif %}>{{ r.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+      <select name="unit" class="w-full h-9 bg-transparent text-xs font-medium cursor-pointer">
+        <option value="ALL">All Units</option>
+        {% for u in units %}
+          <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="flex items-center gap-1.5 bg-background border border-input rounded-md px-2.5 shadow-sm">
+      <select name="status" class="w-full h-9 bg-transparent text-xs font-medium cursor-pointer">
+        <option value="ALL" {% if status_filter == 'ALL' %}selected{% endif %}>All Status</option>
+        <option value="ACTIVE" {% if status_filter == 'ACTIVE' %}selected{% endif %}>Active</option>
+        <option value="INACTIVE" {% if status_filter == 'INACTIVE' %}selected{% endif %}>Inactive</option>
+      </select>
+    </div>
+  </div>
+  <div class="flex items-center justify-end gap-2 pt-2 border-t border-border text-xs">
+    <a href="{% url 'accounts:staff_list' %}" class="inline-flex items-center rounded-md text-xs font-medium h-8 px-2.5 text-rose-600">Reset Filters</a>
+    <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground h-8 px-3.5 cursor-pointer shadow-sm">Apply Filter</button>
+  </div>
+</form>
+
+<div class="rounded-xl border border-border bg-card text-card-foreground shadow-sm overflow-hidden">
+  <div class="py-3 px-4 sm:px-6 bg-muted/20 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5">
+      <span class="text-sm font-semibold">Hospital Users</span>
+      <span class="inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground bg-background">{{ page_obj.paginator.count }} users</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <form method="get" class="flex items-center gap-1.5 text-xs">
+        {% for k, v in request.GET.items %}{% if k != 'page_size' and k != 'page' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+        <label class="text-xs text-muted-foreground font-medium">Page Size:</label>
+        <select name="page_size" onchange="this.form.submit()" class="h-8 bg-background border border-input rounded-md px-2 text-xs font-medium">
+          <option value="10" {% if page_size == 10 %}selected{% endif %}>10</option>
+          <option value="25" {% if page_size == 25 %}selected{% endif %}>25</option>
+          <option value="50" {% if page_size == 50 %}selected{% endif %}>50</option>
+        </select>
+      </form>
+      <button type="button" id="staffColsBtn" onclick="openModal('staffColsModal')" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-accent h-8 px-2.5 cursor-pointer shadow-sm">Columns</button>
+    </div>
+  </div>
+
+  <div class="relative w-full overflow-x-auto">
+    <table id="staffTable" class="w-full text-xs sm:text-sm text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr class="border-b border-[#1b2640] bg-[#28375C]">
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-name"><a href="?{% sort_url 'first_name' %}" class="hover:text-amber-300">Name ⇅</a></th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-username"><a href="?{% sort_url 'username' %}" class="hover:text-amber-300">Username ⇅</a></th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-role">Title / Role Template</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-units">Unit Scope</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-features">Feature Access</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs col-status">Status</th>
+          <th class="h-10 py-3 px-4 font-semibold text-xs text-right col-actions">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for s in page_obj %}
+        <tr class="hover:bg-muted/50 transition-colors">
+          <td class="py-3.5 px-4 font-semibold col-name">{{ s.display_name }}{% if s.qualification %}<div class="text-[11px] font-normal text-muted-foreground">{{ s.qualification }}</div>{% endif %}</td>
+          <td class="py-3.5 px-4 font-mono text-xs col-username">{{ s.username }}</td>
+          <td class="py-3.5 px-4 col-role">
+            <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold {% if s.is_full_developer %}bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30{% else %}bg-blue-500/10 text-blue-600 border border-blue-500/20{% endif %}">
+              {{ s.get_role_display }}
+            </span>
+          </td>
+          <td class="py-3.5 px-4 text-xs col-units">
+            {% if s.is_full_developer %}
+              <span class="font-semibold text-purple-600">All Units</span>
+            {% else %}
+              {% for u in s.assigned_units.all %}
+                <span class="inline-flex px-1.5 py-0.5 rounded bg-muted text-[10px] font-semibold">{{ u.name }}</span>
+              {% empty %}<span class="text-muted-foreground">None</span>{% endfor %}
+            {% endif %}
+          </td>
+          <td class="py-3.5 px-4 text-xs font-mono col-features">
+            {% if s.is_full_developer %}
+              <span class="font-bold text-purple-600">Full Developer</span>
+            {% else %}
+              {{ s.active_feature_set|length }} features{% if s.override_role_features %} <span class="text-[10px] text-amber-600 font-sans">(Custom)</span>{% endif %}
+            {% endif %}
+          </td>
+          <td class="py-3.5 px-4 col-status">
+            {% if s.is_active %}<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">Active</span>
+            {% else %}<span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/20">Inactive</span>{% endif %}
+          </td>
+          <td class="py-3.5 px-4 text-right col-actions">
+            <a href="{% url 'accounts:staff_edit' s.pk %}" data-modal-form data-modal-size="xl" class="text-xs font-semibold text-primary hover:underline">Edit Access</a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="py-8 text-center text-muted-foreground">No user accounts found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+
+{% include "components/_column_modal.html" with modal_id="staffColsModal" table_id="staffTable" %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  initTableColumnManager({
+    tableId: 'staffTable',
+    storageKey: 'hms_cols_staff',
+    modalId: 'staffColsModal',
+    countLabelId: 'staffColsBtn',
+    columns: [
+      { id: 'name', label: 'Name', required: true },
+      { id: 'username', label: 'Username' },
+      { id: 'role', label: 'Title / Role' },
+      { id: 'units', label: 'Unit Scope' },
+      { id: 'features', label: 'Feature Access' },
+      { id: 'status', label: 'Status' },
+      { id: 'actions', label: 'Actions', required: true }
+    ]
+  });
+});
+</script>
+{% endblock %}

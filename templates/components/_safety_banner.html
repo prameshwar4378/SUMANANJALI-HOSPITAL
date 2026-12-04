@@ -1,0 +1,37 @@
+{% with allergies=patient.active_allergies flags=patient.medical_profile.safety_flags %}
+<div class="rounded-xl border {% if allergies or flags %}border-rose-500/40 bg-rose-500/10{% else %}border-border bg-card{% endif %} p-3.5 shadow-sm">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-[#28375C] text-white">{{ patient.uhid }}</span>
+      <span class="text-sm font-bold text-foreground">{{ patient.full_name }}</span>
+      <span class="text-xs text-muted-foreground">{{ patient.get_gender_display }} • {{ patient.display_age }} • {{ patient.phone }}</span>
+      {% if patient.blood_group %}
+      <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/20">Blood: {{ patient.blood_group }}</span>
+      {% endif %}
+    </div>
+    {% if not hide_profile_link %}
+    <a href="{% url 'patients:patient_detail' patient.pk %}" class="text-xs font-semibold text-primary hover:underline whitespace-nowrap">View 360° History →</a>
+    {% endif %}
+  </div>
+
+  {% if allergies or flags %}
+  <div class="mt-2 pt-2 border-t border-rose-500/20 flex flex-wrap items-center gap-1.5 text-xs">
+    <span class="font-bold text-rose-700 dark:text-rose-300 uppercase tracking-wide text-[11px]">Clinical Safety Alerts:</span>
+    {% for al in allergies %}
+      <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-600 text-white">
+        Allergy: {{ al.allergen_name }} ({{ al.get_severity_display }})
+      </span>
+    {% endfor %}
+    {% for flag in flags %}
+      <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/30">
+        {{ flag }}
+      </span>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="mt-1.5 text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+    No recorded drug allergies or high-risk systemic alerts.
+  </div>
+  {% endif %}
+</div>
+{% endwith %}

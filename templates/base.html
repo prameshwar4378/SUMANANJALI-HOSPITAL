@@ -1,0 +1,163 @@
+{% load static ui_tags %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}{{ hospital_name }} HMS{% endblock %}</title>
+  {% include "components/_favicon.html" %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      if (window.innerWidth >= 1024) {
+        var m = localStorage.getItem('hms_sidebar_mode');
+        if (m === 'collapsed' || m === 'hidden') {
+          document.documentElement.dataset.sidebar = m;
+        }
+      }
+    })();
+  </script>
+  <script src="{% static 'js/theme.js' %}"></script>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/searchable-select.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="bg-background text-foreground antialiased min-h-screen flex">
+
+  {% if request.user.is_authenticated %}
+    {% include "components/_sidebar.html" %}
+  {% endif %}
+
+  <!-- Main Column -->
+  <div class="flex-1 flex flex-col min-w-0">
+    {% if request.user.is_authenticated %}
+    <header class="h-14 border-b border-border bg-card px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20 no-print">
+      <div class="flex items-center gap-2 min-w-0">
+        <!-- Show / Hide Sidebar Toggle (Mobile Drawer + Desktop Show/Hide) -->
+        <button
+          type="button"
+          onclick="SidebarController.toggleVisibility()"
+          class="inline-flex items-center justify-center h-8 w-8 rounded-md border border-input bg-background hover:bg-muted text-foreground cursor-pointer shrink-0"
+          title="Show / Hide Menu"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="9" y1="3" x2="9" y2="21"></line>
+          </svg>
+        </button>
+
+        <!-- Quick Icons-Only / Expanded Toggle on Desktop -->
+        <button
+          type="button"
+          onclick="SidebarController.toggleCollapse()"
+          class="hidden lg:inline-flex items-center justify-center h-8 px-2 rounded-md border border-input bg-background hover:bg-muted text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+          title="Toggle Icons-Only / Full Menu"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+          </svg>
+        </button>
+
+        <a href="{% url 'core:dashboard' %}" class="inline-flex items-center shrink-0 ml-1" title="{{ hospital_name }}">
+          {% if hospital_logo %}
+            <img src="{{ hospital_logo.url }}" alt="{{ hospital_name }}" class="w-7 h-7 rounded-md object-contain bg-white border border-border p-0.5 shrink-0">
+          {% else %}
+            <span class="w-7 h-7 rounded-md bg-[#28375C] text-white inline-flex items-center justify-center text-[10px] font-extrabold shrink-0">{{ hospital_short_code|default:"HM" }}</span>
+          {% endif %}
+        </a>
+
+        <h1 class="text-sm sm:text-base font-bold text-foreground truncate">{% block page_title %}Dashboard{% endblock %}</h1>
+      </div>
+
+      <div class="flex items-center gap-2">
+        {% if request.user|has_feature:'patients.view' %}
+        <form method="get" action="{% url 'patients:patient_list' %}" class="hidden md:flex items-center relative" data-combobox data-combobox-mode="navigate" data-endpoint="{% url 'patients:patient_search_json' %}">
+          <input type="text" name="q" autocomplete="off" data-combobox-input placeholder="Search Patient Name, UHID, Phone..." class="h-8 w-56 lg:w-72 rounded-md border border-input bg-background pl-3 pr-8 text-xs focus:outline-none focus:ring-1 focus:ring-primary" />
+          <button type="submit" class="absolute right-2 text-muted-foreground hover:text-foreground text-xs cursor-pointer" title="Search Patient List">↵</button>
+          <div data-combobox-menu class="hidden absolute right-0 top-full mt-1.5 z-50 w-80 bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl overflow-hidden">
+            <div data-combobox-list class="p-1.5 max-h-72 overflow-y-auto space-y-0.5 text-xs"></div>
+            <div class="px-3 py-1.5 bg-muted/40 border-t border-border flex items-center justify-between text-[10px] text-muted-foreground">
+              <span>Click patient to open 360° Profile</span>
+              <span data-combobox-count class="font-mono text-[9px]">0 found</span>
+            </div>
+          </div>
+        </form>
+        {% endif %}
+
+        <button id="hardRefreshBtn" type="button" class="inline-flex items-center justify-center w-8 h-8 rounded-md border border-input bg-background hover:bg-muted cursor-pointer transition-colors" title="Hard Refresh (Reload Page & Fresh Assets)" aria-label="Hard Refresh">
+          <svg id="hardRefreshIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" class="text-sky-600 dark:text-sky-400" stroke="currentColor"></path>
+            <path d="M3 3v5h5" class="text-sky-600 dark:text-sky-400" stroke="currentColor"></path>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" class="text-emerald-600 dark:text-emerald-400" stroke="currentColor"></path>
+            <path d="M16 16h5v5" class="text-emerald-600 dark:text-emerald-400" stroke="currentColor"></path>
+          </svg>
+        </button>
+
+        <button id="themeToggleBtn" type="button" class="inline-flex items-center justify-center w-8 h-8 rounded-md border border-input bg-background hover:bg-muted text-foreground cursor-pointer transition-colors" title="Toggle Light / Dark Theme" aria-label="Toggle Light / Dark Theme">
+          <svg class="w-4 h-4 hidden dark:block text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="w-4 h-4 block dark:hidden text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+
+        <a href="{% url 'accounts:profile' %}" class="hidden sm:inline-flex items-center h-8 px-2.5 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">
+          {{ request.user.username }}
+        </a>
+
+        <form method="post" action="{% url 'accounts:logout' %}">
+          {% csrf_token %}
+          <button type="submit" class="inline-flex items-center h-8 px-2.5 rounded-md border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer">
+            Logout
+          </button>
+        </form>
+      </div>
+    </header>
+    {% endif %}
+
+    <main class="flex-1 p-4 sm:p-6 space-y-4">
+      {% if messages %}
+      <div class="space-y-2 no-print">
+        {% for message in messages %}
+        <div class="rounded-lg border px-4 py-2.5 text-xs font-medium flex items-center justify-between
+          {% if message.tags == 'error' %}border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300
+          {% elif message.tags == 'success' %}border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300
+          {% else %}border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300{% endif %}">
+          <span>{{ message }}</span>
+          <button type="button" onclick="this.parentElement.remove()" class="ml-3 opacity-70 hover:opacity-100">✕</button>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <!-- Global Persistent Form Modal Shell (Manual Close Only) -->
+  <div id="globalFormModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-5 no-print" role="dialog" aria-modal="true">
+    <div id="globalFormModalDialog" class="bg-card text-card-foreground border border-border rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"></div>
+  </div>
+
+  <!-- Stacked Nested Modal Shell (e.g., Quick New Patient inside Booking/Billing Modal) -->
+  <div id="nestedFormModal" class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-5 no-print" role="dialog" aria-modal="true">
+    <div id="nestedFormModalDialog" class="bg-card text-card-foreground border border-border rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"></div>
+  </div>
+
+  <script src="{% static 'js/sidebar.js' %}"></script>
+  <script src="{% static 'js/searchable-select.js' %}"></script>
+  <script src="{% static 'js/table-columns.js' %}"></script>
+  <script src="{% static 'js/combobox.js' %}"></script>
+  <script src="{% static 'js/form-modal.js' %}"></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

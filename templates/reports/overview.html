@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Reports & Analytics Dashboard — {{ hospital_name }}{% endblock %}
+{% block page_title %}Hospital Reports &amp; Analytics Dashboard{% endblock %}
+
+{% block content %}
+<!-- Top Export & Active Scope Banner -->
+<div class="bg-card border border-border rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+  <div class="flex items-center gap-3 min-w-0">
+    {% if hospital_logo %}
+      <img src="{{ hospital_logo.url }}" alt="{{ hospital_name }}" class="w-10 h-10 rounded-lg object-contain bg-white border border-border p-1 shrink-0 shadow-sm">
+    {% else %}
+      <span class="w-10 h-10 rounded-lg bg-[#28375C] text-white inline-flex items-center justify-center font-extrabold text-xs shrink-0">{{ hospital_short_code|default:"HM" }}</span>
+    {% endif %}
+    <div class="space-y-0.5 min-w-0">
+      <div class="text-sm font-bold text-foreground">Comprehensive Financial, Clinical &amp; Operational Reports</div>
+      <div class="text-[11px] text-muted-foreground truncate">Active Scope: <strong class="text-foreground">{{ filter_summary_label }}</strong></div>
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 shrink-0">
+    <a
+      href="?{% query_transform export='xlsx' scope='' %}"
+      class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm"
+      title="Download complete multi-sheet Excel (.xlsx) workbook with current filters"
+    >
+      <span>Export Excel (.xlsx)</span>
+    </a>
+    <a
+      href="?{% query_transform export='pdf' scope='tab' %}"
+      class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-[#28375C] hover:bg-[#1e2a47] text-white text-xs font-semibold shadow-sm"
+      title="Download print-ready PDF for the active report section"
+    >
+      <span>Export Section PDF</span>
+    </a>
+    <a
+      href="?{% query_transform export='pdf' scope='full' %}"
+      class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md border border-input bg-background hover:bg-muted text-foreground text-xs font-semibold"
+      title="Download complete multi-section executive PDF package"
+    >
+      <span>Full Report PDF</span>
+    </a>
+  </div>
+</div>
+
+<!-- Multi-Dimensional Filter Toolbar -->
+<form method="get" class="bg-card p-3.5 sm:p-4 rounded-xl border border-border shadow-sm space-y-3 text-xs">
+  <input type="hidden" name="tab" value="{{ active_tab }}" />
+
+  <!-- Quick Date Preset Pills -->
+  <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-border/70">
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mr-1">Quick Range:</span>
+      {% for p_key, p_lbl in date_presets %}
+        <a
+          href="?{% query_transform preset=p_key apply_preset='1' from_date='' to_date='' export='' %}"
+          class="inline-flex items-center h-7 px-2.5 rounded-md border text-[11px] font-semibold transition-colors
+          {% if preset == p_key %}bg-primary text-primary-foreground border-primary shadow-sm{% else %}bg-background border-input text-muted-foreground hover:text-foreground hover:bg-muted{% endif %}"
+        >{{ p_lbl }}</a>
+      {% endfor %}
+    </div>
+    <a href="{% url 'reports:overview' %}?tab={{ active_tab }}" class="text-[11px] font-semibold text-rose-600 hover:underline">Reset All Filters</a>
+  </div>
+
+  <!-- Detailed Filters Grid -->
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+    <div>
+      <label class="block text-[11px] font-semibold text-muted-foreground mb-1">From Date</label>
+      <input type="date" name="from_date" value="{{ from_date }}" class="w-full h-9 px-2.5 rounded-md border border-input bg-background text-xs" />
+    </div>
+    <div>
+      <label class="block text-[11px] font-semibold text-muted-foreground mb-1">To Date</label>
+      <input type="date" name="to_date" value="{{ to_date }}" class="w-full h-9 px-2.5 rounded-md border border-input bg-background text-xs" />
+    </div>
+    <div>
+      <label class="block text-[11px] font-semibold text-muted-foreground mb-1">Hospital / Billing Title</label>
+      <select name="unit" class="w-full h-9 rounded-md border border-input bg-background text-xs">
+        <option value="ALL">All Accessible Units</option>
+        {% for u in accessible_units %}
+          <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.billing_title }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[11px] font-semibold text-muted-foreground mb-1">Doctor</label>
+      <select name="doctor" class="w-full h-9 rounded-md border border-input bg-background text-xs">
+        <option value="ALL">All Doctors</option>
+        {% for doc in doctors %}
+          <option value="{{ doc.pk }}" {% if doctor_filter == doc.pk|stringformat:"s" %}selected{% endif %}>{{ doc.display_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[11px] font-semibold text-muted-foreground mb-1">Payment Mode</label>
+      <select name="payment_mode" data-no-search class="w-full h-9 px-2 rounded-md border border-input bg-background text-xs">
+        <option value="ALL">All Payment Modes</option>
+        {% for val, lbl in payment_mode_choices %}
+          <option value="{{ val }}" {% if payment_mode_filter == val %}selected{% endif %}>{{ lbl }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[11px] font-semibold text-muted-foreground mb-1">Invoice Status</label>
+      <select name="inv_status" data-no-search class="w-full h-9 px-2 rounded-md border border-input bg-background text-xs">
+        {% for val, lbl in inv_status_choices %}
+          <option value="{{ val }}" {% if inv_status_filter == val %}selected{% endif %}>{{ lbl }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2.5 pt-1">
+    <input
+      type="text"
+      name="q"
+      value="{{ q }}"
+      placeholder="Search Patient Name, UHID, Phone, Invoice No, Receipt No, Service..."
+      class="flex-1 min-w-[220px] h-9 px-3 rounded-md border border-input bg-background text-xs"
+    />
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer shadow-sm">
+      Generate Report
+    </button>
+  </div>
+</form>
+
+<!-- 6-Card Executive KPI Strip -->
+<div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Net Billed</div>
+    <div class="text-lg font-extrabold font-mono text-foreground mt-0.5">₹{{ kpis.net_billed }}</div>
+    <div class="text-[10px] text-muted-foreground mt-1">{{ kpis.total_invoices }} inv • Disc: ₹{{ kpis.total_discount }}</div>
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-emerald-600">Collected (Credited)</div>
+    <div class="text-lg font-extrabold font-mono text-emerald-600 mt-0.5">₹{{ kpis.total_collected }}</div>
+    <div class="text-[10px] text-muted-foreground mt-1">
+      Rate: {{ kpis.collection_rate_pct }}%{% if kpis.total_refunded > 0 %} • Ref: ₹{{ kpis.total_refunded }}{% endif %}
+    </div>
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-rose-600">Actual / Full Pending</div>
+    <div class="text-lg font-extrabold font-mono text-rose-600 mt-0.5">₹{{ kpis.actual_full_pending }}</div>
+    <div class="text-[10px] text-muted-foreground mt-1">Unbilled: ₹{{ kpis.unbilled_orders_total }} • Unpaid: ₹{{ kpis.unpaid_invoice_due }}</div>
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-amber-600">Partial Due Remain</div>
+    <div class="text-lg font-extrabold font-mono text-amber-600 mt-0.5">₹{{ kpis.partial_invoice_due }}</div>
+    <div class="text-[10px] text-muted-foreground mt-1">Total Pending: <strong class="text-foreground">₹{{ kpis.total_pending_all }}</strong></div>
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-indigo-600">OPD Appointments</div>
+    <div class="text-lg font-extrabold font-mono text-foreground mt-0.5">{{ kpis.total_appointments }}</div>
+    <div class="text-[10px] text-muted-foreground mt-1">
+      Done: {{ kpis.completed_appointments }} • Avg Wait: {% if kpis.avg_wait_mins is not None %}{{ kpis.avg_wait_mins }}m{% else %}—{% endif %}
+    </div>
+  </div>
+
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-sky-600">New Patients &amp; Rx</div>
+    <div class="text-lg font-extrabold font-mono text-foreground mt-0.5">{{ kpis.new_patients_count }} UHID</div>
+    <div class="text-[10px] text-muted-foreground mt-1">Med Rx: {{ sharing_ops.med_rx_total }} • Opt: {{ sharing_ops.optical_rx_total }}</div>
+  </div>
+</div>
+
+<!-- Report Section Navigation Tabs -->
+<div class="bg-card border border-border rounded-xl p-2 shadow-sm flex flex-wrap items-center gap-1.5">
+  {% for t_key, t_lbl in tabs %}
+    <a
+      href="?{% query_transform tab=t_key export='' scope='' %}"
+      class="px-3.5 py-2 rounded-lg text-xs font-semibold transition-all
+      {% if active_tab == t_key %}bg-[#28375C] text-white shadow-sm{% else %}text-muted-foreground hover:text-foreground hover:bg-muted{% endif %}"
+    >{{ t_lbl }}</a>
+  {% endfor %}
+</div>
+
+<!-- Active Report Section Content -->
+{% if active_tab == 'overview' %}
+  {% include "reports/_tab_overview.html" %}
+{% elif active_tab == 'financial' %}
+  {% include "reports/_tab_financial.html" %}
+{% elif active_tab == 'dues' %}
+  {% include "reports/_tab_dues.html" %}
+{% elif active_tab == 'doctor' %}
+  {% include "reports/_tab_doctor.html" %}
+{% elif active_tab == 'clinical' %}
+  {% include "reports/_tab_clinical.html" %}
+{% elif active_tab == 'patients' %}
+  {% include "reports/_tab_patients.html" %}
+{% endif %}
+{% endblock %}
