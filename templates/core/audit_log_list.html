@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% load ui_tags %}
-{% block title %}Audit Logs — {{ hospital_name }}{% endblock %}
-{% block page_title %}System Audit Trail{% endblock %}
+{% block title %}Activity Logs — {{ hospital_name }}{% endblock %}
+{% block page_title %}Activity, Audit &amp; Message Logs{% endblock %}
 
 {% block content %}
+{% include "core/_activity_logs_tabs.html" with active_tab="audit" %}
 <form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
   <input type="text" name="q" value="{{ q }}" placeholder="Search actor, summary, record ID..." class="flex-1 min-w-[200px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
   <div class="w-56">

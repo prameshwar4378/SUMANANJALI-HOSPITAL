@@ -148,6 +148,22 @@ class DentalTreatmentPlan(TimeStampedModel):
     def __str__(self):
         return f"{self.procedure_name} ({self.patient.uhid})"
 
+    def sync_sitting_progress(self, allow_rollback=False):
+        """Recalculate completed_sittings and sync lifecycle status safely."""
+        done = self.sittings.filter(is_completed=True).count()
+        self.completed_sittings = done
+        if self.status != self.Status.CANCELLED:
+            if done >= self.total_sittings and self.total_sittings > 0:
+                self.status = self.Status.COMPLETED
+            elif done > 0 and (
+                self.status == self.Status.PLANNED
+                or (allow_rollback and self.status == self.Status.COMPLETED)
+            ):
+                self.status = self.Status.IN_PROGRESS
+            elif done == 0 and allow_rollback and self.status in (self.Status.IN_PROGRESS, self.Status.COMPLETED):
+                self.status = self.Status.PLANNED
+        self.save(update_fields=["completed_sittings", "status", "updated_at"])
+
 
 class DentalTreatmentSitting(TimeStampedModel):
     """Individual sitting note for multi-visit procedures (e.g., RCT BMP / Obturation)."""
@@ -173,14 +189,7 @@ class DentalTreatmentSitting(TimeStampedModel):
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
-        done = self.treatment_plan.sittings.filter(is_completed=True).count()
-        plan = self.treatment_plan
-        plan.completed_sittings = done
-        if done >= plan.total_sittings and plan.total_sittings > 0:
-            plan.status = DentalTreatmentPlan.Status.COMPLETED
-        elif done > 0 and plan.status == DentalTreatmentPlan.Status.PLANNED:
-            plan.status = DentalTreatmentPlan.Status.IN_PROGRESS
-        plan.save(update_fields=["completed_sittings", "status", "updated_at"])
+        self.treatment_plan.sync_sitting_progress(allow_rollback=False)
 
 
 class DentalLabOrder(TimeStampedModel):

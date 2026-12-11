@@ -39,11 +39,12 @@
               <div class="text-[10px] text-muted-foreground">{{ sc.slot_duration_minutes }}m • +{{ sc.max_walkins }} walk-in</div>
             </td>
             <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
+              <a href="{% url 'appointments:schedule_edit' sc.pk %}" data-modal-form data-modal-size="md" class="text-[11px] font-semibold text-primary hover:underline">Edit</a>
               <form method="post" action="{% url 'appointments:schedule_toggle' sc.pk %}" class="inline">
                 {% csrf_token %}
                 <button type="submit" class="text-[11px] font-semibold {% if sc.is_active %}text-amber-600{% else %}text-emerald-600{% endif %} hover:underline cursor-pointer">{% if sc.is_active %}Pause{% else %}Resume{% endif %}</button>
               </form>
-              <form method="post" action="{% url 'appointments:schedule_delete' sc.pk %}" class="inline" onsubmit="return confirm('Remove this clinic shift?')">
+              <form method="post" action="{% url 'appointments:schedule_delete' sc.pk %}" class="inline" data-confirm-title="Remove Clinic Shift" data-confirm-message="Remove the {{ sc.get_weekday_display }} shift for {{ sc.doctor.display_name }}? Future slot availability will update immediately." data-confirm-btn="Yes, Remove Shift">
                 {% csrf_token %}
                 <button type="submit" class="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer">Delete</button>
               </form>
@@ -70,7 +71,7 @@
             <td class="py-2.5 px-3">{{ bk.get_block_type_display }}</td>
             <td class="py-2.5 px-3 text-muted-foreground">{{ bk.reason|default:"—" }}</td>
             <td class="py-2.5 px-3 text-right">
-              <form method="post" action="{% url 'appointments:blockout_delete' bk.pk %}" class="inline" onsubmit="return confirm('Remove this leave / OT blockout?')">
+              <form method="post" action="{% url 'appointments:blockout_delete' bk.pk %}" class="inline" data-confirm-title="Remove Leave / OT Blockout" data-confirm-message="Remove this leave / OT blockout for {{ bk.doctor.display_name }}?" data-confirm-btn="Yes, Remove Blockout">
                 {% csrf_token %}
                 <button type="submit" class="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer">Remove</button>
               </form>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui_tags %}
+{% load ui_tags whatsapp_tags %}
 {% block title %}Medical Rx Queue — {{ hospital_name }}{% endblock %}
 {% block page_title %}Medical / Pharmacy — Shared Medicine Prescriptions{% endblock %}
 
@@ -34,6 +34,17 @@
       </div>
       <div class="flex items-center gap-2">
         <span class="inline-flex px-2.5 py-0.5 rounded-full font-semibold border {{ rx.dispense_status|status_badge_classes }}">{{ rx.get_dispense_status_display }}</span>
+        {% wa_can_manual 'MEDICINE_DISPENSED' as can_wa_disp %}
+        {% wa_can_manual 'MEDICINE_RX' as can_wa_rx %}
+        {% if rx.dispense_status == 'DISPENSED' and can_wa_disp %}
+          <button type="button" onclick="openWhatsAppModal({eventKey:'MEDICINE_DISPENSED', entityType:'MEDICINE_RX', entityId:'{{ rx.pk }}'})" class="px-2.5 py-1 rounded bg-[#075E54] text-white font-semibold cursor-pointer">WhatsApp Dispensed</button>
+        {% elif can_wa_rx %}
+          <button type="button" onclick="openWhatsAppModal({eventKey:'MEDICINE_RX', entityType:'MEDICINE_RX', entityId:'{{ rx.pk }}'})" class="px-2.5 py-1 rounded bg-[#075E54] text-white font-semibold cursor-pointer">WhatsApp Rx</button>
+        {% endif %}
+        {% if rx.dispense_status == 'PENDING' %}
+          <a href="{% url 'prescriptions:med_rx_edit' rx.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="px-2.5 py-1 rounded border border-primary/40 text-primary hover:bg-primary/10 font-semibold">Edit Rx</a>
+          <a href="{% url 'prescriptions:med_rx_delete' rx.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="px-2.5 py-1 rounded border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 font-semibold">Delete</a>
+        {% endif %}
         <a href="{% url 'prescriptions:rx_print' rx.pk %}" target="_blank" class="px-2.5 py-1 rounded border border-input hover:bg-muted font-semibold">Print</a>
       </div>
     </div>

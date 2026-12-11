@@ -16,19 +16,63 @@
   <input type="hidden" name="save_and_print" id="saveAndPrintFlag" value="0">
   <input type="hidden" name="submit_action" id="submitActionFlag" value="{% if can_generate_invoice %}create_invoice{% else %}send_to_billing{% endif %}">
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-  {% for po in prefill_orders %}
-    <input type="hidden" name="fulfilled_order_ids" value="{{ po.pk }}">
-  {% endfor %}
 
   <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
+    {% if not accessible_units %}
+      <div class="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+        <span>No billing-enabled Billing Units are configured yet. Add a Billing Unit to start generating invoices.</span>
+        {% if request.user|has_feature:'admin.billing_units' %}
+          <a href="{% url 'core:settings' %}?tab=units" class="font-bold underline shrink-0">Configure Billing Units →</a>
+        {% endif %}
+      </div>
+    {% endif %}
     {% if error_message %}
       <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-600">{{ error_message }}</div>
     {% endif %}
+    <div id="autoPendingBanner" class="{% if not auto_loaded_pending and other_pending_count == 0 %}hidden {% endif %}rounded-lg border border-sky-500/35 bg-sky-500/10 px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200 flex flex-wrap items-center justify-between gap-2">
+      <span id="autoPendingText">
+        {% if auto_loaded_pending %}
+          Auto-loaded <strong>{{ prefill_orders|length }}</strong> pending OPD / doctor charge(s) into this invoice. You can adjust prices, remove rows, or add more services below.
+        {% elif other_pending_count > 0 %}
+          Found <strong>{{ other_pending_count }}</strong> other pending charge(s) for this patient in this unit. Click to merge or keep this bill separate.
+        {% endif %}
+      </span>
+      <button type="button" id="loadPendingOrdersBtn" class="{% if other_pending_count == 0 %}hidden {% endif %}px-2.5 py-1 rounded-md bg-sky-600 text-white text-[11px] font-semibold cursor-pointer">Include Other Pending ({{ other_pending_count }})</button>
+    </div>
+
+    <div id="existingInvoicesBanner" class="{% if not existing_patient_invoices %}hidden {% endif %}rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+      <span id="existingInvoicesText">
+        {% if existing_patient_invoices %}
+          Patient already has <strong>{{ existing_patient_invoices|length }} invoice{{ existing_patient_invoices|length|pluralize }}</strong> in {{ selected_unit.billing_title|default:"this unit" }}:
+          {% for ex in existing_patient_invoices|slice:":3" %}
+            <a href="{{ ex.detail_url }}" target="_blank" class="font-mono font-bold underline">{{ ex.invoice_number }}</a> ({{ ex.status_display }}, ₹{{ ex.net_total }}){% if not forloop.last %}, {% endif %}
+          {% endfor %}.
+          Saving here issues a <strong>new separate invoice</strong> for extra treatments / operations.
+        {% endif %}
+      </span>
+      <span id="existingInvoiceQuickEdit">
+        {% for ex in existing_patient_invoices|slice:":1" %}
+          {% if ex.can_edit %}
+            <a href="{{ ex.edit_url }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded-md border border-amber-600/40 bg-background text-amber-800 dark:text-amber-200 hover:bg-muted text-[11px] font-semibold shrink-0">Edit {{ ex.invoice_number }} Instead</a>
+          {% endif %}
+        {% endfor %}
+      </span>
+    </div>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
       <div class="space-y-1.5">
         <label class="block text-xs font-semibold">Billing Unit (Printed Title) *</label>
-        <select name="billing_unit" id="billingUnitSelect" required class="w-full h-9 text-xs font-medium">
+        <select
+          name="billing_unit"
+          id="billingUnitSelect"
+          required
+          {% if request.user|has_feature:'admin.billing_units' %}
+            data-quick-add-url="{% url 'core:billing_unit_create' %}?inline=1&amp;billing=1"
+            data-quick-add-label="Add New Billing Unit"
+            data-quick-add-size="lg"
+          {% endif %}
+          class="w-full h-9 text-xs font-medium"
+        >
           {% for u in accessible_units %}
             <option value="{{ u.pk }}" data-title="{{ u.billing_title }}" data-logo-url="{{ u|effective_unit_logo:hospital_logo }}" {% if selected_unit and selected_unit.pk == u.pk %}selected{% endif %}>
               {{ u.billing_title }} ({{ u.invoice_prefix }}-)
@@ -44,21 +88,61 @@
             <button type="button" id="invQuickNewPatientBtn" class="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer">+ New Patient</button>
           {% endif %}
         </div>
-        {% if selected_patient %}
-          {% include "components/_combobox.html" with field_name="patient" endpoint="/patients/api/search/" initial_value=selected_patient.pk initial_label=selected_patient placeholder="Search patient..." required=True %}
+        {% if request.user|has_feature:'patients.manage' %}
+          {% url 'patients:patient_create' as inline_patient_create_url %}
+          {% if selected_patient %}
+            {% include "components/_combobox.html" with field_name="patient" endpoint="/patients/api/search/" initial_value=selected_patient.pk initial_label=selected_patient placeholder="Search patient..." required=True quick_add_url=inline_patient_create_url quick_add_label="Register New Patient" quick_add_size="md" %}
+          {% else %}
+            {% include "components/_combobox.html" with field_name="patient" endpoint="/patients/api/search/" placeholder="Search patient UHID, name or phone..." required=True quick_add_url=inline_patient_create_url quick_add_label="Register New Patient" quick_add_size="md" %}
+          {% endif %}
         {% else %}
-          {% include "components/_combobox.html" with field_name="patient" endpoint="/patients/api/search/" placeholder="Search patient UHID, name or phone..." required=True %}
+          {% if selected_patient %}
+            {% include "components/_combobox.html" with field_name="patient" endpoint="/patients/api/search/" initial_value=selected_patient.pk initial_label=selected_patient placeholder="Search patient..." required=True %}
+          {% else %}
+            {% include "components/_combobox.html" with field_name="patient" endpoint="/patients/api/search/" placeholder="Search patient UHID, name or phone..." required=True %}
+          {% endif %}
         {% endif %}
       </div>
 
       <div class="space-y-1.5">
         <label class="block text-xs font-semibold">Consulting Doctor (Optional)</label>
-        <select name="doctor" id="invoiceDoctorSelect" class="w-full h-9 text-xs font-medium">
+        <select
+          name="doctor"
+          id="invoiceDoctorSelect"
+          {% if request.user|has_feature:'admin.staff' %}
+            data-quick-add-url="{% url 'accounts:staff_create' %}?inline=1&amp;doctor=1"
+            data-quick-add-label="Add New Consulting Doctor"
+            data-quick-add-size="xl"
+            data-quick-add-unit-selector="#billingUnitSelect"
+          {% endif %}
+          class="w-full h-9 text-xs font-medium"
+        >
           <option value="">-- Select Doctor --</option>
           {% for d in doctors %}
             <option value="{{ d.pk }}" {% if selected_doctor_id and selected_doctor_id == d.pk %}selected{% endif %}>{{ d.display_name }} ({{ d.get_role_display }})</option>
           {% endfor %}
         </select>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+      <div class="space-y-1.5">
+        <label for="invoiceAppointmentInput" class="block text-xs font-semibold">Link Visit / Appointment (Optional)</label>
+        <select name="appointment" id="invoiceAppointmentInput" data-no-search class="w-full h-9 px-2.5 rounded-md border border-input bg-background text-xs font-medium">
+          <option value="">-- Independent / Extra Operation Bill --</option>
+          {% if selected_apt %}
+            <option value="{{ selected_apt.pk }}" selected>{{ selected_apt.appointment_no }} • {{ selected_apt.appointment_date|date:"d M Y" }} • {{ selected_apt.doctor.display_name|default:"Doctor" }}</option>
+          {% endif %}
+          {% for va in patient_recent_appointments %}
+            {% if not selected_apt or va.id != selected_apt.pk|stringformat:"s" %}
+              <option value="{{ va.id }}">{{ va.label }}</option>
+            {% endif %}
+          {% endfor %}
+        </select>
+      </div>
+      <div class="space-y-1.5">
+        <label for="invoiceNotesInput" class="block text-xs font-semibold">Treatment / Operation Note (Optional)</label>
+        <input type="text" name="notes" id="invoiceNotesInput" value="{{ initial_notes }}" placeholder="e.g., Extra Root Canal Sitting / Phaco + IOL Operation Advance..." class="w-full h-9 px-3 rounded-md border border-input bg-background text-xs font-medium" />
       </div>
     </div>
 
@@ -99,6 +183,7 @@
             {% for po in prefill_orders %}
             <tr class="inv-row">
               <td class="p-1.5 min-w-[220px]">
+                <input type="hidden" name="row_order_id" value="{{ po.pk }}">
                 <select name="item_service_id" class="srv-select w-full h-8 rounded border border-input bg-background px-2 text-xs">
                   {% if po.service_item_id %}
                     <option value="{{ po.service_item_id }}" selected>{{ po.service_item.name }}</option>
@@ -112,6 +197,26 @@
               <td class="p-1.5"><input type="number" name="item_price" value="{{ po.unit_price }}" step="0.01" min="0" class="price-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
               <td class="p-1.5"><input type="number" name="item_tax" value="{{ po.tax_percent }}" step="0.01" min="0" class="tax-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
               <td class="p-1.5 text-right font-mono font-bold line-total">₹{{ po.estimated_total }}</td>
+              <td class="p-1.5 text-center"><button type="button" data-remove-row class="text-rose-600 font-bold cursor-pointer">✕</button></td>
+            </tr>
+            {% endfor %}
+            {% for cl in prefill_custom_lines %}
+            <tr class="inv-row">
+              <td class="p-1.5 min-w-[220px]">
+                <input type="hidden" name="row_order_id" value="">
+                <select name="item_service_id" class="srv-select w-full h-8 rounded border border-input bg-background px-2 text-xs">
+                  {% if cl.service_item_id %}
+                    <option value="{{ cl.service_item_id }}" selected>{{ cl.service_name }}</option>
+                  {% else %}
+                    <option value="" selected>-- Custom / Select --</option>
+                  {% endif %}
+                </select>
+              </td>
+              <td class="p-1.5"><input type="text" name="item_description" value="{{ cl.description }}" required class="w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+              <td class="p-1.5"><input type="number" name="item_quantity" value="{{ cl.quantity }}" min="1" class="qty-input w-full h-8 rounded border border-input bg-background px-2 text-xs text-center" /></td>
+              <td class="p-1.5"><input type="number" name="item_price" value="{{ cl.unit_price }}" step="0.01" min="0" class="price-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+              <td class="p-1.5"><input type="number" name="item_tax" value="{{ cl.tax_percent }}" step="0.01" min="0" class="tax-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+              <td class="p-1.5 text-right font-mono font-bold line-total">₹{{ cl.line_total }}</td>
               <td class="p-1.5 text-center"><button type="button" data-remove-row class="text-rose-600 font-bold cursor-pointer">✕</button></td>
             </tr>
             {% endfor %}
@@ -137,7 +242,7 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="block font-semibold mb-1">Type</label>
-            <select name="initial_payment_type" data-no-search class="w-full h-8 px-2 rounded border border-input bg-background text-xs">
+            <select name="initial_payment_type" id="initialPayTypeSelect" data-no-search class="w-full h-8 px-2 rounded border border-input bg-background text-xs">
               <option value="PAYMENT">Full / Regular Payment</option>
               <option value="ADVANCE">Advance / Installment</option>
             </select>
@@ -150,11 +255,13 @@
           </div>
           <div>
             <div class="flex items-center justify-between gap-1 mb-1">
-              <label class="font-semibold">Amount Received (₹)</label>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <button type="button" id="fillFullPayBtn" class="text-[11px] font-semibold text-emerald-600 hover:underline cursor-pointer">Fill Full</button>
+              <label class="font-semibold">Amount (₹)</label>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" id="fillFullPayBtn" class="text-[11px] font-semibold text-emerald-600 hover:underline cursor-pointer">Full</button>
                 <span class="text-muted-foreground">•</span>
-                <button type="button" id="creditZeroPayBtn" class="text-[11px] font-semibold text-amber-600 hover:underline cursor-pointer" title="Mark invoice as unpaid / due">Credit (₹0)</button>
+                <button type="button" id="halfAdvancePayBtn" class="text-[11px] font-semibold text-sky-600 hover:underline cursor-pointer" title="50% Operation / Booking Advance">50% Adv</button>
+                <span class="text-muted-foreground">•</span>
+                <button type="button" id="creditZeroPayBtn" class="text-[11px] font-semibold text-amber-600 hover:underline cursor-pointer" title="Mark invoice as unpaid / due">₹0 Due</button>
               </div>
             </div>
             <input type="number" step="0.01" min="0" name="initial_payment_amount" id="initialPayAmtInput" placeholder="0.00" class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs font-mono" />
@@ -203,7 +310,7 @@
 
   <div class="px-5 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
     <div>
-      {% if not prefill_orders %}
+      {% if not explicit_orders_mode %}
       <button type="submit" onclick="var s=this.form.querySelector('#submitActionFlag');if(s)s.value='send_to_billing';var p=this.form.querySelector('#saveAndPrintFlag');if(p)p.value='0';" class="h-9 px-4 rounded-md border border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 text-xs font-semibold cursor-pointer shadow-sm">
         Send to Billing Counter →
       </button>
@@ -240,7 +347,30 @@
   const tbody = root.querySelector('#invoiceLinesBody');
   const discountInput = root.querySelector('#discountInput');
   const addLineBtn = root.querySelector('#addLineBtn');
+  const canQuickAddService = {% if request.user|has_feature:'billing.services' %}true{% else %}false{% endif %};
+  const serviceQuickAddUrl = "{% url 'billing:service_create' %}?inline=1";
   let unitServices = [];
+
+  if (unitSelect) {
+    unitSelect.addEventListener('searchable-select:quick-added', (e) => {
+      const rec = e.detail && e.detail.record;
+      if (!rec || rec.id == null) return;
+      e.preventDefault();
+      const val = String(rec.id);
+      let opt = Array.from(unitSelect.options).find((o) => String(o.value) === val);
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = val;
+        unitSelect.appendChild(opt);
+      }
+      opt.textContent = rec.invoice_label || rec.billing_title || rec.name || val;
+      opt.dataset.title = rec.billing_title || rec.name || '';
+      opt.dataset.logoUrl = rec.logo_url || '';
+      unitSelect.value = val;
+      if (window.SearchableSelect) window.SearchableSelect.refresh(unitSelect);
+      unitSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
 
   async function fetchUnitServices() {
     if (!unitSelect) return;
@@ -264,6 +394,12 @@
   }
 
   function populateServiceOptions(sel, keepVal) {
+    if (canQuickAddService) {
+      sel.dataset.quickAddUrl = serviceQuickAddUrl;
+      sel.dataset.quickAddLabel = 'Add New Catalogue Service';
+      sel.dataset.quickAddSize = 'md';
+      sel.dataset.quickAddUnitSelector = '#billingUnitSelect';
+    }
     sel.innerHTML = '<option value="">-- Custom / Select --</option>';
     unitServices.forEach(s => {
       const o = document.createElement('option');
@@ -280,6 +416,34 @@
       if (!sel._searchableInstance) window.SearchableSelect.upgrade(sel);
       window.SearchableSelect.refresh(sel);
     }
+  }
+
+  if (tbody) {
+    tbody.addEventListener('searchable-select:quick-added', (e) => {
+      const sel = e.target && e.target.classList && e.target.classList.contains('srv-select') ? e.target : null;
+      const rec = e.detail && e.detail.record;
+      if (!sel || !rec || rec.id == null) return;
+      const activeUnitId = unitSelect ? String(unitSelect.value || '') : '';
+      if (rec.unit_id && activeUnitId && String(rec.unit_id) !== activeUnitId) {
+        return;
+      }
+      const srvObj = {
+        id: rec.id,
+        code: rec.code || '',
+        name: rec.name || rec.label,
+        price: rec.price || '0',
+        tax: rec.tax || '0',
+      };
+      if (!unitServices.some((s) => String(s.id) === String(srvObj.id))) {
+        unitServices.push(srvObj);
+      }
+      e.preventDefault();
+      root.querySelectorAll('.srv-select').forEach((otherSel) => {
+        const valToKeep = otherSel === sel ? String(srvObj.id) : otherSel.value;
+        populateServiceOptions(otherSel, valToKeep);
+      });
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
   }
 
   function bindRowEvents(tr) {
@@ -310,11 +474,11 @@
     tr.querySelectorAll('.qty-input, .price-input, .tax-input').forEach(inp => inp.addEventListener('input', recalc));
   }
 
-  function addInvoiceRow() {
+  function addInvoiceRow(prefill = null) {
     const tr = document.createElement('tr');
     tr.className = 'inv-row';
     tr.innerHTML = `
-      <td class="p-1.5 min-w-[220px]"><select name="item_service_id" class="srv-select w-full h-8 rounded border border-input bg-background px-2 text-xs"></select></td>
+      <td class="p-1.5 min-w-[220px]"><input type="hidden" name="row_order_id" value=""><select name="item_service_id" class="srv-select w-full h-8 rounded border border-input bg-background px-2 text-xs"></select></td>
       <td class="p-1.5"><input type="text" name="item_description" required placeholder="Procedure description..." class="w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
       <td class="p-1.5"><input type="number" name="item_quantity" value="1" min="1" class="qty-input w-full h-8 rounded border border-input bg-background px-2 text-xs text-center" /></td>
       <td class="p-1.5"><input type="number" name="item_price" value="0" step="0.01" min="0" class="price-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
@@ -322,9 +486,171 @@
       <td class="p-1.5 text-right font-mono font-bold line-total">₹0.00</td>
       <td class="p-1.5 text-center"><button type="button" data-remove-row class="text-rose-600 font-bold cursor-pointer">✕</button></td>
     `;
+    if (prefill) {
+      tr.querySelector('input[name="row_order_id"]').value = prefill.id || '';
+      tr.querySelector('input[name="item_description"]').value = prefill.description || '';
+      tr.querySelector('input[name="item_quantity"]').value = prefill.quantity || 1;
+      tr.querySelector('input[name="item_price"]').value = prefill.unit_price || '0';
+      tr.querySelector('input[name="item_tax"]').value = prefill.tax_percent || '0';
+    }
     tbody.appendChild(tr);
-    populateServiceOptions(tr.querySelector('.srv-select'));
+    populateServiceOptions(tr.querySelector('.srv-select'), prefill ? (prefill.service_item_id || '') : '');
     bindRowEvents(tr);
+    recalc();
+  }
+
+  const autoPendingBanner = root.querySelector('#autoPendingBanner');
+  const autoPendingText = root.querySelector('#autoPendingText');
+  const loadPendingOrdersBtn = root.querySelector('#loadPendingOrdersBtn');
+  const existingInvBanner = root.querySelector('#existingInvoicesBanner');
+  const existingInvText = root.querySelector('#existingInvoicesText');
+  const existingInvQuickEdit = root.querySelector('#existingInvoiceQuickEdit');
+  const patHiddenField = root.querySelector('[data-combobox-value][name="patient"]');
+  const docSelectEl = root.querySelector('#invoiceDoctorSelect');
+  const aptHiddenField = root.querySelector('#invoiceAppointmentInput');
+  let fetchedPendingList = [];
+
+  function escHtml(v) {
+    return String(v || '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+
+  function renderExistingInvoicesBanner(recentInvs) {
+    if (!existingInvBanner || !existingInvText) return;
+    if (!recentInvs || !recentInvs.length) {
+      existingInvBanner.classList.add('hidden');
+      existingInvText.innerHTML = '';
+      if (existingInvQuickEdit) existingInvQuickEdit.innerHTML = '';
+      return;
+    }
+    const unitTitle = (unitSelect && unitSelect.options[unitSelect.selectedIndex]?.dataset?.title) || 'this unit';
+    const preview = recentInvs.slice(0, 3).map((ex) => (
+      `<a href="${escHtml(ex.detail_url)}" target="_blank" class="font-mono font-bold underline">${escHtml(ex.invoice_number)}</a> (${escHtml(ex.status_display)}, ₹${escHtml(ex.net_total)})`
+    )).join(', ');
+    existingInvText.innerHTML = `Patient already has <strong>${recentInvs.length} invoice${recentInvs.length > 1 ? 's' : ''}</strong> in ${escHtml(unitTitle)}: ${preview}. Saving here issues a <strong>new separate invoice</strong> for extra treatments / operations.`;
+    if (existingInvQuickEdit) {
+      const editableFirst = recentInvs.find((x) => x.can_edit);
+      existingInvQuickEdit.innerHTML = editableFirst
+        ? `<a href="${escHtml(editableFirst.edit_url)}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded-md border border-amber-600/40 bg-background text-amber-800 dark:text-amber-200 hover:bg-muted text-[11px] font-semibold shrink-0">Edit ${escHtml(editableFirst.invoice_number)} Instead</a>`
+        : '';
+    }
+    existingInvBanner.classList.remove('hidden');
+  }
+
+  function updateVisitOptions(recentApts) {
+    if (!aptHiddenField || aptHiddenField.tagName !== 'SELECT') return;
+    const prevVal = String(aptHiddenField.value || '');
+    const list = recentApts || [];
+    aptHiddenField.innerHTML = '<option value="">-- Independent / Extra Operation Bill --</option>';
+    list.forEach((a) => {
+      const opt = document.createElement('option');
+      opt.value = String(a.id);
+      opt.textContent = a.label;
+      if (prevVal && String(a.id) === prevVal) opt.selected = true;
+      aptHiddenField.appendChild(opt);
+    });
+  }
+
+  function hasOnlyBlankRow() {
+    const rows = Array.from(tbody.querySelectorAll('.inv-row'));
+    if (!rows.length) return true;
+    return rows.every((tr) => {
+      const oid = (tr.querySelector('input[name="row_order_id"]')?.value || '').trim();
+      const desc = (tr.querySelector('input[name="item_description"]')?.value || '').trim();
+      const pr = parseFloat(tr.querySelector('.price-input')?.value || '0') || 0;
+      return !oid && !desc && pr === 0;
+    });
+  }
+
+  function applyPendingOrdersIntoTable(ordersToLoad) {
+    if (!ordersToLoad || !ordersToLoad.length) return;
+    if (hasOnlyBlankRow()) {
+      tbody.innerHTML = '';
+    }
+    const existingIds = new Set(
+      Array.from(tbody.querySelectorAll('input[name="row_order_id"]'))
+        .map((el) => String(el.value || '').trim())
+        .filter(Boolean)
+    );
+    ordersToLoad.forEach((o) => {
+      if (!existingIds.has(String(o.id))) {
+        addInvoiceRow(o);
+      }
+    });
+    if (docSelectEl && !docSelectEl.value && ordersToLoad[0].doctor_id) {
+      docSelectEl.value = String(ordersToLoad[0].doctor_id);
+      if (window.SearchableSelect) window.SearchableSelect.refresh(docSelectEl);
+    }
+    if (aptHiddenField && !aptHiddenField.value && ordersToLoad[0].appointment_id) {
+      const targetId = String(ordersToLoad[0].appointment_id);
+      if (aptHiddenField.tagName === 'SELECT' && !Array.from(aptHiddenField.options).some((o) => String(o.value) === targetId)) {
+        const tmp = document.createElement('option');
+        tmp.value = targetId;
+        tmp.textContent = `Linked Visit #${targetId}`;
+        aptHiddenField.appendChild(tmp);
+      }
+      aptHiddenField.value = targetId;
+    }
+    if (autoPendingBanner && autoPendingText) {
+      autoPendingText.innerHTML = `Loaded <strong>${ordersToLoad.length}</strong> pending OPD / doctor charge(s) into this invoice. Adjust prices, remove rows, or add more services below.`;
+      autoPendingBanner.classList.remove('hidden');
+      if (loadPendingOrdersBtn) loadPendingOrdersBtn.classList.add('hidden');
+    }
+    fetchedPendingList = [];
+  }
+
+  async function checkPendingOrdersForSelection(autoIncludeIfBlank = true) {
+    const pid = patHiddenField ? String(patHiddenField.value || '').trim() : '';
+    const uid = unitSelect ? String(unitSelect.value || '').trim() : '';
+    if (!pid || !uid) {
+      renderExistingInvoicesBanner([]);
+      updateVisitOptions([]);
+      if (autoPendingBanner && !tbody.querySelector('input[name="row_order_id"][value]:not([value=""])')) {
+        autoPendingBanner.classList.add('hidden');
+      }
+      return [];
+    }
+    try {
+      const res = await fetch(`/billing/api/pending-orders/?patient=${encodeURIComponent(pid)}&unit=${encodeURIComponent(uid)}`);
+      const data = await res.json();
+      renderExistingInvoicesBanner(data.recent_invoices || []);
+      updateVisitOptions(data.recent_appointments || []);
+      const loadedIds = new Set(
+        Array.from(tbody.querySelectorAll('input[name="row_order_id"]'))
+          .map((el) => String(el.value || '').trim())
+          .filter(Boolean)
+      );
+      fetchedPendingList = (data.orders || []).filter((o) => !loadedIds.has(String(o.id)));
+      if (!fetchedPendingList.length) {
+        if (autoPendingBanner && !tbody.querySelector('input[name="row_order_id"][value]:not([value=""])')) {
+          autoPendingBanner.classList.add('hidden');
+        }
+        return [];
+      }
+      if (autoIncludeIfBlank && hasOnlyBlankRow()) {
+        applyPendingOrdersIntoTable(fetchedPendingList);
+      } else if (autoPendingBanner && autoPendingText && loadPendingOrdersBtn) {
+        autoPendingText.innerHTML = `Found <strong>${fetchedPendingList.length}</strong> pending OPD / doctor charge(s) waiting for this patient.`;
+        loadPendingOrdersBtn.textContent = `Include Pending (${fetchedPendingList.length})`;
+        loadPendingOrdersBtn.classList.remove('hidden');
+        autoPendingBanner.classList.remove('hidden');
+      }
+      return fetchedPendingList;
+    } catch (err) {
+      return [];
+    }
+  }
+
+  if (loadPendingOrdersBtn) {
+    loadPendingOrdersBtn.addEventListener('click', async () => {
+      if (!fetchedPendingList.length) {
+        await checkPendingOrdersForSelection(false);
+      }
+      applyPendingOrdersIntoTable(fetchedPendingList);
+    });
+  }
+  if (patHiddenField) {
+    patHiddenField.addEventListener('combobox:select', () => checkPendingOrdersForSelection(true));
+    patHiddenField.addEventListener('change', () => checkPendingOrdersForSelection(true));
   }
 
   function recalc() {
@@ -357,7 +683,9 @@
   }
 
   const collectFullToggle = root.querySelector('#collectFullNowToggle');
+  const initialPayTypeSelect = root.querySelector('#initialPayTypeSelect');
   const fillFullPayBtn = root.querySelector('#fillFullPayBtn');
+  const halfAdvancePayBtn = root.querySelector('#halfAdvancePayBtn');
   const creditZeroPayBtn = root.querySelector('#creditZeroPayBtn');
   const initialPayInput = root.querySelector('#initialPayAmtInput');
 
@@ -384,6 +712,17 @@
     });
   }
 
+  if (initialPayTypeSelect && initialPayInput) {
+    initialPayTypeSelect.addEventListener('change', () => {
+      if (initialPayTypeSelect.value === 'ADVANCE') {
+        if (collectFullToggle) collectFullToggle.checked = false;
+        updatePaymentPreview();
+        initialPayInput.focus();
+        initialPayInput.select();
+      }
+    });
+  }
+
   if (initialPayInput) {
     initialPayInput.addEventListener('input', () => {
       if (collectFullToggle) collectFullToggle.checked = false;
@@ -394,7 +733,19 @@
   if (fillFullPayBtn && initialPayInput) {
     fillFullPayBtn.addEventListener('click', () => {
       if (collectFullToggle) collectFullToggle.checked = true;
+      if (initialPayTypeSelect) initialPayTypeSelect.value = 'PAYMENT';
       initialPayInput.value = root.dataset.currentNet || '0.00';
+      updatePaymentPreview();
+      initialPayInput.focus();
+    });
+  }
+
+  if (halfAdvancePayBtn && initialPayInput) {
+    halfAdvancePayBtn.addEventListener('click', () => {
+      if (collectFullToggle) collectFullToggle.checked = false;
+      if (initialPayTypeSelect) initialPayTypeSelect.value = 'ADVANCE';
+      const netVal = parseFloat(root.dataset.currentNet || '0') || 0;
+      initialPayInput.value = (netVal * 0.5).toFixed(2);
       updatePaymentPreview();
       initialPayInput.focus();
     });
@@ -439,9 +790,14 @@
     });
   }
 
-  if (addLineBtn) addLineBtn.addEventListener('click', addInvoiceRow);
+  if (addLineBtn) addLineBtn.addEventListener('click', () => addInvoiceRow());
   if (discountInput) discountInput.addEventListener('input', recalc);
-  if (unitSelect) unitSelect.addEventListener('change', fetchUnitServices);
+  if (unitSelect) {
+    unitSelect.addEventListener('change', async () => {
+      await fetchUnitServices();
+      await checkPendingOrdersForSelection();
+    });
+  }
 
   await fetchUnitServices();
   if (tbody.querySelectorAll('.inv-row').length === 0) {

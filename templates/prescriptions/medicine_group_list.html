@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Medicine Groups &amp; Packages — {{ hospital_name }}{% endblock %}
+{% block page_title %}Medicine Packages &amp; Protocol Groups{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">Pre-configure Dental &amp; Eye medicine groups (e.g., Post-Extraction Kit, Post-Cataract Protocol) for 1-click multi-row prescribing.</p>
+  <div class="flex flex-wrap items-center gap-2">
+    {% if request.user|has_feature:'prescriptions.medicines' %}
+      <a href="{% url 'prescriptions:medicine_list' %}{% if unit_filter != 'ALL' %}?unit={{ unit_filter }}{% endif %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">Medicines Catalog →</a>
+    {% endif %}
+    {% if request.user|has_feature:'prescriptions.medicine_groups' %}
+      <a href="{% url 'prescriptions:medicine_group_create' %}{% if selected_unit %}?unit={{ selected_unit.pk }}{% endif %}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">+ Create Medicine Group</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if accessible_units|length > 1 %}
+<div class="flex flex-wrap items-center gap-1.5 text-xs">
+  <a href="{% url 'prescriptions:medicine_group_list' %}{% if q %}?q={{ q|urlencode }}{% endif %}" class="px-3 py-1.5 rounded-lg border font-semibold {% if unit_filter == 'ALL' %}bg-[#28375C] text-white border-[#28375C]{% else %}bg-card border-border hover:bg-muted text-foreground{% endif %}">All Clinical Units</a>
+  {% for u in accessible_units %}
+    <a href="{% url 'prescriptions:medicine_group_list' %}?unit={{ u.code }}{% if q %}&q={{ q|urlencode }}{% endif %}" class="px-3 py-1.5 rounded-lg border font-semibold {% if unit_filter == u.code %}bg-[#28375C] text-white border-[#28375C]{% else %}bg-card border-border hover:bg-muted text-foreground{% endif %}">{{ u.name }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search group title, purpose, or contained medicine..." class="flex-1 min-w-[220px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <div class="w-48">
+    <select name="unit" class="w-full h-9 text-xs font-medium">
+      {% if accessible_units|length > 1 %}<option value="ALL">All Clinical Units</option>{% endif %}
+      {% for u in accessible_units %}
+        <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Apply Filter</button>
+</form>
+
+<div class="space-y-3">
+  {% for grp in page_obj %}
+  <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2.5 text-xs">
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div class="space-y-0.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2 py-0.5 rounded bg-[#28375C] text-white text-[10px] font-bold">{{ grp.billing_unit.name }}</span>
+          <h3 class="text-sm font-bold text-foreground">{{ grp.title }}</h3>
+          {% if grp.purpose %}<span class="text-muted-foreground">• {{ grp.purpose }}</span>{% endif %}
+        </div>
+        {% if grp.default_notes %}<div class="text-[11px] text-muted-foreground">Default Rx Notes: {{ grp.default_notes }}</div>{% endif %}
+      </div>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <form method="post" action="{% url 'prescriptions:medicine_group_toggle' grp.pk %}" class="inline">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer {% if grp.is_active %}bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30{% else %}bg-muted text-muted-foreground border-border{% endif %}">
+            {% if grp.is_active %}Active{% else %}Inactive{% endif %}
+          </button>
+        </form>
+        <a href="{% url 'prescriptions:medicine_group_edit' grp.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded border border-input bg-background hover:bg-muted font-semibold text-primary">Edit Group ({{ grp.items.count }})</a>
+        <a href="{% url 'prescriptions:medicine_group_delete' grp.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="px-2.5 py-1 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 font-semibold">Delete</a>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 pt-1 border-t border-border/60">
+      {% for it in grp.items.all %}
+        <div class="p-2 rounded-lg border border-border/70 bg-muted/20">
+          <div class="font-semibold text-foreground">{{ it.medicine_name }}</div>
+          <div class="text-[11px] text-muted-foreground font-mono mt-0.5">
+            {{ it.dosage|default:"—" }} • {{ it.frequency }} × {{ it.duration }}
+            {% if it.site_or_eye %}<span class="font-sans"> • {{ it.site_or_eye }}</span>{% endif %}
+          </div>
+          {% if it.instructions %}<div class="text-[10px] text-muted-foreground mt-0.5">{{ it.instructions }}</div>{% endif %}
+        </div>
+      {% empty %}
+        <div class="text-muted-foreground">No medicines added yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% empty %}
+  <div class="bg-card border border-border rounded-xl p-8 text-center text-xs text-muted-foreground">
+    No medicine groups configured yet. Click <strong>+ Create Medicine Group</strong> to build a multi-medicine kit for Dental or Eye Hospital.
+  </div>
+  {% endfor %}
+</div>
+
+{% include "components/_pagination.html" with page_obj=page_obj %}
+{% endblock %}

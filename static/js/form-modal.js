@@ -67,15 +67,47 @@
       form.addEventListener('submit', async (e) => {
         if (e.defaultPrevented) return;
         e.preventDefault();
-        const submitBtn = form.querySelector('button[type="submit"]');
-        const originalText = submitBtn ? submitBtn.innerHTML : '';
-        if (submitBtn) {
-          submitBtn.disabled = true;
-          submitBtn.innerHTML = 'Saving...';
-        }
+        if (form.dataset.submitting === 'true') return;
+        form.dataset.submitting = 'true';
+
+        const submitter = e.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
+        const submitBtns = Array.from(form.querySelectorAll('button[type="submit"], input[type="submit"]'));
+        const btnStates = submitBtns.map((btn) => ({
+          btn,
+          wasDisabled: btn.disabled,
+          label: btn.tagName === 'INPUT' ? btn.value : btn.innerHTML,
+        }));
 
         const targetUrl = form.getAttribute('action') || (isNested ? activeNestedUrl : activeUrl);
         const formData = new FormData(form);
+        if (submitter && submitter.name && !formData.has(submitter.name)) {
+          formData.append(submitter.name, submitter.value || '');
+        }
+
+        btnStates.forEach(({ btn }) => {
+          btn.disabled = true;
+          btn.classList.add('opacity-70', 'cursor-not-allowed');
+          if (btn === submitter) {
+            if (btn.tagName === 'INPUT') {
+              btn.value = 'Saving...';
+            } else {
+              btn.innerHTML = 'Saving...';
+            }
+          }
+        });
+
+        const restoreButtons = () => {
+          form.dataset.submitting = 'false';
+          btnStates.forEach(({ btn, wasDisabled, label }) => {
+            btn.disabled = wasDisabled;
+            btn.classList.remove('opacity-70', 'cursor-not-allowed');
+            if (btn.tagName === 'INPUT') {
+              btn.value = label;
+            } else {
+              btn.innerHTML = label;
+            }
+          });
+        };
 
         try {
           const res = await fetch(targetUrl, {
@@ -100,6 +132,16 @@
             }
           }
 
+          if (!res.ok && res.status >= 500) {
+            restoreButtons();
+            AppDialog.alert({
+              title: 'Server Error',
+              message: 'Server error while saving. Please try again.',
+              tone: 'danger',
+            });
+            return;
+          }
+
           const html = await res.text();
           const dialog = isNested ? getNestedDialog() : getDialog();
           if (dialog) {
@@ -108,14 +150,17 @@
             bindModalForms(dialog, isNested);
             const scrollArea = dialog.querySelector('[data-modal-scroll]');
             if (scrollArea) scrollArea.scrollTop = 0;
+          } else {
+            restoreButtons();
           }
         } catch (err) {
           console.error('Modal form submit failed:', err);
-          if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = originalText;
-          }
-          alert('Could not submit form. Please check your connection and try again.');
+          restoreButtons();
+          AppDialog.alert({
+            title: 'Network Error',
+            message: 'Could not submit form. Please check your connection and try again.',
+            tone: 'danger',
+          });
         }
       });
     });
@@ -222,6 +267,9 @@
     completeNested(payload) {
       const cb = nestedOnSuccess;
       this.closeNested();
+      if (payload && payload.message && window.AppToast) {
+        window.AppToast.success(payload.message);
+      }
       if (cb) cb(payload);
     },
 
@@ -234,9 +282,169 @@
     },
   };
 
+  let appDialogResolver = null;
+
+  function applyDialogTone(tone) {
+    const badge = document.getElementById('appDialogBadge');
+    const confirmBtn = document.getElementById('appDialogConfirmBtn');
+    if (badge) {
+      if (tone === 'warning') {
+        badge.className = 'w-6 h-6 rounded-md bg-amber-500/15 text-amber-600 inline-flex items-center justify-center text-xs font-extrabold';
+        badge.textContent = '!';
+      } else if (tone === 'primary') {
+        badge.className = 'w-6 h-6 rounded-md bg-primary/15 text-primary inline-flex items-center justify-center text-xs font-extrabold';
+        badge.textContent = 'i';
+      } else {
+        badge.className = 'w-6 h-6 rounded-md bg-rose-500/15 text-rose-600 inline-flex items-center justify-center text-xs font-extrabold';
+        badge.textContent = '!';
+      }
+    }
+    if (confirmBtn) {
+      if (tone === 'warning') {
+        confirmBtn.className = 'h-9 px-4 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shadow-sm';
+      } else if (tone === 'primary') {
+        confirmBtn.className = 'h-9 px-4 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer shadow-sm';
+      } else {
+        confirmBtn.className = 'h-9 px-4 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer shadow-sm';
+      }
+    }
+  }
+
+  const AppDialog = {
+    open({ title, message, confirmText = 'Confirm', cancelText = 'Cancel', tone = 'danger', showCancel = true }) {
+      const shell = document.getElementById('appDialogModal');
+      const titleEl = document.getElementById('appDialogTitleText');
+      const msgEl = document.getElementById('appDialogMessage');
+      const cancelBtn = document.getElementById('appDialogCancelBtn');
+      const confirmBtn = document.getElementById('appDialogConfirmBtn');
+
+      if (!shell || !msgEl || !confirmBtn) {
+        return Promise.resolve(true);
+      }
+
+      if (appDialogResolver) {
+        const prev = appDialogResolver;
+        appDialogResolver = null;
+        prev(false);
+      }
+
+      if (titleEl) titleEl.textContent = title || (showCancel ? 'Confirm Action' : 'Notice');
+      msgEl.textContent = message || '';
+      if (cancelBtn) {
+        cancelBtn.textContent = cancelText || 'Cancel';
+        cancelBtn.classList.toggle('hidden', !showCancel);
+      }
+      confirmBtn.textContent = confirmText || (showCancel ? 'Confirm' : 'OK');
+      applyDialogTone(tone);
+
+      shell.classList.remove('hidden');
+      shell.classList.add('flex');
+      syncBodyLock();
+      setTimeout(() => confirmBtn.focus(), 20);
+
+      return new Promise((resolve) => {
+        appDialogResolver = resolve;
+      });
+    },
+
+    confirm(opts = {}) {
+      return this.open({
+        title: opts.title || 'Confirm Action',
+        message: opts.message || 'Are you sure you want to proceed?',
+        confirmText: opts.confirmText || 'Yes, Proceed',
+        cancelText: opts.cancelText || 'Cancel',
+        tone: opts.tone || 'danger',
+        showCancel: true,
+      });
+    },
+
+    alert(opts = {}) {
+      const config = typeof opts === 'string' ? { message: opts } : opts;
+      return this.open({
+        title: config.title || 'Attention',
+        message: config.message || '',
+        confirmText: config.buttonText || 'OK',
+        tone: config.tone || 'warning',
+        showCancel: false,
+      });
+    },
+
+    close(accepted = false) {
+      const shell = document.getElementById('appDialogModal');
+      if (shell) {
+        shell.classList.add('hidden');
+        shell.classList.remove('flex');
+      }
+      syncBodyLock();
+      if (appDialogResolver) {
+        const resolve = appDialogResolver;
+        appDialogResolver = null;
+        resolve(!!accepted);
+      }
+    },
+  };
+
   window.FormModal = FormModal;
+  window.AppDialog = AppDialog;
 
   document.addEventListener('DOMContentLoaded', () => {
+    const appDialog = document.getElementById('appDialogModal');
+    const appDialogCard = document.getElementById('appDialogCard');
+    if (appDialog) {
+      appDialog.addEventListener('click', (e) => {
+        if (e.target === appDialog) nudgeDialog(appDialogCard);
+      });
+      appDialog.querySelectorAll('[data-app-dialog-cancel]').forEach((btn) => {
+        btn.addEventListener('click', () => AppDialog.close(false));
+      });
+      const appConfirmBtn = document.getElementById('appDialogConfirmBtn');
+      if (appConfirmBtn) {
+        appConfirmBtn.addEventListener('click', () => AppDialog.close(true));
+      }
+    }
+
+    // Intercept any form or submit button marked with data-confirm-message before AJAX/browser submit
+    document.addEventListener(
+      'submit',
+      (e) => {
+        const form = e.target;
+        if (!form || form.tagName !== 'FORM') return;
+        if (form.dataset.confirmBypass === '1') {
+          delete form.dataset.confirmBypass;
+          return;
+        }
+        const submitter = e.submitter || null;
+        const message =
+          (submitter && submitter.dataset.confirmMessage) || form.dataset.confirmMessage || '';
+        if (!message) return;
+
+        e.preventDefault();
+        e.stopImmediatePropagation();
+
+        const title =
+          (submitter && submitter.dataset.confirmTitle) ||
+          form.dataset.confirmTitle ||
+          'Confirm Action';
+        const confirmText =
+          (submitter && submitter.dataset.confirmBtn) || form.dataset.confirmBtn || 'Yes, Confirm';
+        const tone = (submitter && submitter.dataset.confirmTone) || form.dataset.confirmTone || 'danger';
+
+        AppDialog.confirm({ title, message, confirmText, tone }).then((ok) => {
+          if (!ok) return;
+          if (submitter && submitter.dataset.confirmSetTarget) {
+            const targetInput = form.querySelector(submitter.dataset.confirmSetTarget);
+            if (targetInput) targetInput.value = submitter.dataset.confirmSetValue || '';
+          }
+          form.dataset.confirmBypass = '1';
+          if (typeof form.requestSubmit === 'function') {
+            form.requestSubmit(submitter || undefined);
+          } else {
+            form.submit();
+          }
+        });
+      },
+      true
+    );
     const shell = getShell();
     if (shell) {
       shell.addEventListener('click', (e) => {
@@ -261,9 +469,16 @@
       FormModal.open(url, { size });
     });
 
-    // Global Escape key handler: dropdowns -> nested modal -> global modal -> inline modals -> page modal
+    // Global Escape key handler: app dialog -> dropdowns -> nested modal -> global modal -> inline modals -> page modal
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+
+      const activeAppDialog = document.getElementById('appDialogModal');
+      if (activeAppDialog && !activeAppDialog.classList.contains('hidden')) {
+        e.preventDefault();
+        AppDialog.close(false);
+        return;
+      }
 
       if (window.SearchableSelect && window.SearchableSelect.closeActive()) {
         e.preventDefault();

@@ -1,0 +1,15 @@
+{
+  "name": "hms-whatsapp-bridge",
+  "version": "1.0.0",
+  "description": "Self-hosted local WhatsApp Web Bridge gateway for Hospital Management System",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "qrcode": "^1.5.3",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.26.0"
+  }
+}

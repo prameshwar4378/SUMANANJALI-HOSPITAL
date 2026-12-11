@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Settings &amp; Configuration — {{ hospital_name }}{% endblock %}
+{% block page_title %}Hospital Settings &amp; Configuration{% endblock %}
+
+{% block content %}
+<div class="bg-card border border-border rounded-xl p-2 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Settings Sections">
+    {% for t in settings_tabs %}
+      <a
+        href="{{ t.url }}"
+        role="tab"
+        aria-selected="{% if active_tab == t.key %}true{% else %}false{% endif %}"
+        class="px-3.5 py-2 rounded-lg text-xs font-semibold transition-all {% if active_tab == t.key %}bg-[#28375C] text-white shadow-sm{% else %}text-muted-foreground hover:text-foreground hover:bg-muted{% endif %}"
+      >{{ t.label }}</a>
+    {% endfor %}
+  </div>
+  {% if active_tab == 'whatsapp' %}
+    <a href="{% url 'notifications:logs' %}" class="inline-flex items-center rounded-md text-xs font-semibold border border-input bg-background hover:bg-muted h-8 px-3">
+      WhatsApp Message Logs →
+    </a>
+  {% endif %}
+</div>
+
+{% if active_tab == 'general' %}
+  {% include "core/_settings_tab_general.html" %}
+{% elif active_tab == 'units' %}
+  {% include "core/_settings_tab_units.html" %}
+{% elif active_tab == 'whatsapp' %}
+  {% include "notifications/_settings_tab_whatsapp.html" %}
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if active_tab == 'general' %}
+<script>
+(function () {
+  const input = document.querySelector('input[name="logo"]');
+  const img = document.getElementById('hubHospitalLogoPreviewImg');
+  const fallback = document.getElementById('hubHospitalLogoPreviewFallback');
+  if (!input || !img) return;
+  input.addEventListener('change', function () {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    img.src = URL.createObjectURL(file);
+    img.classList.remove('hidden');
+    if (fallback) fallback.classList.add('hidden');
+  });
+})();
+</script>
+{% elif active_tab == 'whatsapp' %}
+<script>
+(function () {
+  const CSRF_TOKEN = '{{ csrf_token }}';
+  let _resetTplId = null;
+
+  window.switchWaSubTab = function (sub) {
+    const bridgeBtn = document.getElementById('waSubBtnBridge');
+    const tplBtn = document.getElementById('waSubBtnTemplates');
+    const bridgeSec = document.getElementById('waSubBridge');
+    const tplSec = document.getElementById('waSubTemplates');
+    if (!bridgeSec || !tplSec) return;
+    if (sub === 'templates') {
+      bridgeSec.classList.add('hidden');
+      tplSec.classList.remove('hidden');
+      tplBtn.className = 'px-3 py-1.5 rounded-md text-xs font-semibold bg-primary text-primary-foreground shadow-sm cursor-pointer';
+      bridgeBtn.className = 'px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer';
+    } else {
+      tplSec.classList.add('hidden');
+      bridgeSec.classList.remove('hidden');
+      bridgeBtn.className = 'px-3 py-1.5 rounded-md text-xs font-semibold bg-primary text-primary-foreground shadow-sm cursor-pointer';
+      tplBtn.className = 'px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer';
+    }
+  };
+
+  window.openUnlinkConfirmModal = function () { openModal('waUnlinkConfirmModal'); };
+  window.openResetTplModal = function (id, title) {
+    _resetTplId = id;
+    const p = document.getElementById('waResetTplText');
+    if (p) p.textContent = `Restore factory default text and delivery mode for "${title}"?`;
+    openModal('waResetTplModal');
+  };
+
+  function showTplFeedback(id, ok, msg) {
+    const el = document.getElementById(`tplFeedback-${id}`);
+    if (!el) return;
+    el.className = 'rounded-md border p-2 text-[11px] font-medium';
+    el.classList.add(
+      ok ? 'border-emerald-500/40' : 'border-rose-500/40',
+      ok ? 'bg-emerald-500/10' : 'bg-rose-500/10',
+      ok ? 'text-emerald-700' : 'text-rose-700'
+    );
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+
+  window.pollWaBridgeHealth = async function () {
+    try {
+      const resp = await fetch("{% url 'notifications:bridge_health_api' %}");
+      const data = await resp.json();
+      const status = data.status || 'OFFLINE';
+
+      const kpiState = document.getElementById('kpiBridgeState');
+      if (kpiState) {
+        kpiState.textContent = status;
+        kpiState.className = 'text-lg font-extrabold mt-1 ' + (
+          status === 'READY' ? 'text-emerald-600' : (status === 'QR_READY' ? 'text-amber-600' : 'text-rose-600')
+        );
+      }
+
+      const banner = document.getElementById('qrStatusBanner');
+      const connBox = document.getElementById('waQrConnectedBox');
+      const qrBox = document.getElementById('waQrImageBox');
+      const offBox = document.getElementById('waQrOfflineBox');
+      const qrImg = document.getElementById('waQrImg');
+      if (!banner || !connBox || !qrBox || !offBox) return;
+
+      connBox.classList.add('hidden');
+      qrBox.classList.add('hidden');
+      offBox.classList.add('hidden');
+
+      if (status === 'READY') {
+        connBox.classList.remove('hidden');
+        document.getElementById('waConnectedAccountName').textContent = data.connectedName || 'WhatsApp Connected';
+        document.getElementById('waConnectedPhone').textContent = data.connectedPhone || '';
+        banner.innerHTML = `<span class="font-bold text-emerald-600">Connected &amp; Active</span> — ${data.connectedName || 'WhatsApp'} (${data.connectedPhone || ''})`;
+      } else if (status === 'QR_READY') {
+        qrBox.classList.remove('hidden');
+        qrImg.src = data.qrDataUrl || ("{% url 'notifications:bridge_qr_image' %}?t=" + Date.now());
+        banner.innerHTML = `<span class="font-bold text-amber-600">QR Code Ready</span> — Open WhatsApp on your phone → Linked Devices → Scan QR.`;
+      } else if (status === 'INITIALIZING' || status === 'AUTHENTICATING') {
+        offBox.classList.remove('hidden');
+        document.getElementById('waOfflineTitle').textContent = status === 'AUTHENTICATING' ? 'Authenticating WhatsApp Session...' : 'Bridge Initializing...';
+        document.getElementById('waOfflineHint').textContent = data.loadingMessage || 'Connecting to WhatsApp Web and preparing QR code...';
+        banner.innerHTML = `<span class="font-bold text-blue-600">${status}</span> — ${data.loadingMessage || 'Preparing WhatsApp Web session...'}`;
+      } else if (status === 'DISCONNECTED') {
+        offBox.classList.remove('hidden');
+        document.getElementById('waOfflineTitle').textContent = 'WhatsApp Engine Disconnected';
+        document.getElementById('waOfflineHint').textContent = (data.error || 'Connection interrupted.') + ' Click Restart Bridge or Unlink / Switch Account for a fresh QR code.';
+        banner.innerHTML = `<span class="font-bold text-rose-600">DISCONNECTED</span> — ${data.error || 'Click Restart Bridge to reconnect.'}`;
+      } else {
+        offBox.classList.remove('hidden');
+        document.getElementById('waOfflineTitle').textContent = status === 'AUTH_ERROR' ? 'Bridge Auth Token Mismatch' : 'Local WhatsApp Bridge Is Not Running';
+        document.getElementById('waOfflineHint').textContent = data.error || 'Launch start_whatsapp_bridge.bat in your Sumanajali Hospital folder, then click Refresh Status.';
+        banner.innerHTML = `<span class="font-bold text-rose-600">${status}</span> — ${data.error || 'Launch start_whatsapp_bridge.bat on this PC/server.'}`;
+      }
+
+      const topDot = document.getElementById('topbarWaDot');
+      const topLbl = document.getElementById('topbarWaLabel');
+      if (topDot && topLbl) {
+        if (status === 'READY') { topDot.className = 'w-2 h-2 rounded-full bg-emerald-500'; topLbl.textContent = 'WA: Ready'; }
+        else if (status === 'QR_READY') { topDot.className = 'w-2 h-2 rounded-full bg-amber-500'; topLbl.textContent = 'WA: Scan QR'; }
+        else if (status === 'INITIALIZING' || status === 'AUTHENTICATING') { topDot.className = 'w-2 h-2 rounded-full bg-blue-500'; topLbl.textContent = 'WA: Starting'; }
+        else if (status === 'DISCONNECTED') { topDot.className = 'w-2 h-2 rounded-full bg-amber-500'; topLbl.textContent = 'WA: Reconnect'; }
+        else { topDot.className = 'w-2 h-2 rounded-full bg-rose-500'; topLbl.textContent = 'WA: Offline'; }
+      }
+    } catch (e) {}
+  };
+
+  setInterval(pollWaBridgeHealth, 2500);
+
+  window.triggerBridgeLifecycle = async function (action) {
+    try {
+      const banner = document.getElementById('qrStatusBanner');
+      if (banner) banner.innerHTML = `<span class="font-bold text-blue-600">Processing...</span> — Sending '${action}' command to WhatsApp Bridge...`;
+      const resp = await fetch("{% url 'notifications:bridge_action_api' %}", {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({ action }),
+      });
+      const data = await resp.json();
+      if (banner) banner.textContent = data.message || data.error || 'Action triggered.';
+      await pollWaBridgeHealth();
+    } catch (e) {}
+  };
+
+  window.confirmUnlinkBridge = async function () {
+    closeModal('waUnlinkConfirmModal');
+    await triggerBridgeLifecycle('unlink');
+  };
+
+  window.sendTestWhatsApp = async function () {
+    const btn = document.getElementById('waTestSendBtn');
+    const alertBox = document.getElementById('waTestAlert');
+    const phone = document.getElementById('testPhoneInput').value.trim();
+    const message = document.getElementById('testMessageInput').value.trim();
+
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+    alertBox.className = 'rounded-lg border p-2.5 text-xs font-medium border-blue-500/40 bg-blue-500/10 text-blue-700';
+    alertBox.textContent = 'Sending test message...';
+    alertBox.classList.remove('hidden');
+
+    try {
+      const resp = await fetch("{% url 'notifications:api_test_send' %}", {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({ phone, message }),
+      });
+      const data = await resp.json();
+      alertBox.className = 'rounded-lg border p-2.5 text-xs font-medium ' + (
+        data.success
+          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+          : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+      );
+      alertBox.textContent = data.message || data.error || 'Test completed.';
+    } catch (err) {
+      alertBox.className = 'rounded-lg border p-2.5 text-xs font-medium border-rose-500/40 bg-rose-500/10 text-rose-700';
+      alertBox.textContent = 'Network failure sending test message.';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Send Test Message';
+    }
+  };
+
+  window.saveTemplate = async function (pk) {
+    const mode = document.getElementById(`tplMode-${pk}`).value;
+    const body = document.getElementById(`tplBody-${pk}`).value;
+    try {
+      const resp = await fetch(`/notifications/api/templates/${pk}/save/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({ delivery_mode: mode, body_template: body }),
+      });
+      const data = await resp.json();
+      if (data.success) {
+        showTplFeedback(pk, true, data.message || 'Template saved.');
+      } else {
+        showTplFeedback(pk, false, 'Validation error saving template.');
+      }
+    } catch (e) {
+      showTplFeedback(pk, false, 'Network error saving template.');
+    }
+  };
+
+  window.confirmResetTemplate = async function () {
+    const pk = _resetTplId;
+    closeModal('waResetTplModal');
+    if (!pk) return;
+    try {
+      const resp = await fetch(`/notifications/api/templates/${pk}/reset/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+      });
+      const data = await resp.json();
+      if (data.success) {
+        document.getElementById(`tplMode-${pk}`).value = data.delivery_mode;
+        document.getElementById(`tplBody-${pk}`).value = data.body_template;
+        showTplFeedback(pk, true, data.message || 'Restored default template.');
+      } else {
+        showTplFeedback(pk, false, 'Could not reset template.');
+      }
+    } catch (e) {
+      showTplFeedback(pk, false, 'Network error resetting template.');
+    }
+  };
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -32,6 +32,14 @@ class HospitalEndToEndTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         call_command("seed_hospital_data")
+        from notifications.models import WhatsAppConfig
+
+        wa_cfg = WhatsAppConfig.get_settings()
+        wa_cfg.is_enabled = False
+        wa_cfg.provider = "SIMULATOR"
+        wa_cfg.dispatch_mode = "off"
+        wa_cfg.save()
+
         cls.dental_unit = BillingUnit.objects.get(code=BillingUnit.Code.DENTAL)
         cls.eye_unit = BillingUnit.objects.get(code=BillingUnit.Code.EYE)
         cls.medical_unit = BillingUnit.objects.get(code=BillingUnit.Code.MEDICAL)
@@ -50,7 +58,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_separate_billing_titles_and_unit_isolation(self):
         """Dental and Eye bills use separate Billing Titles, prefixes, and disallow cross-unit items."""
-        patient = Patient.objects.create(full_name="Aarav Sharma", phone="9876543210", age_years=34)
+        patient = Patient.objects.create(full_name="Aarav Sharma", phone="7776824564", age_years=34)
         expected_prefix = HospitalSettings.get_solo().uhid_prefix + "-"
         self.assertTrue(patient.uhid.startswith(expected_prefix))
 
@@ -124,7 +132,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_billing_view_order_conversion_and_discount_cap(self):
         """Pending BillableOrders convert cleanly into unit-specific invoices and enforce discount caps."""
-        patient = Patient.objects.create(full_name="Riya Kulkarni", phone="9777666555", age_years=26)
+        patient = Patient.objects.create(full_name="Riya Kulkarni", phone="9373453785", age_years=26)
         srv = ServiceItem.objects.get(code="DEN-CON-01")
         order = BillableOrder.objects.create(
             patient=patient,
@@ -183,27 +191,27 @@ class HospitalEndToEndTests(TestCase):
         self.client.force_login(self.reception)
         res = self.client.post(
             reverse("patients:patient_create"),
-            {"full_name": "Meera Joshi", "gender": "F", "age_years": 45, "phone": "9998887770"},
+            {"full_name": "Meera Joshi", "gender": "F", "age_years": 45, "phone": "7776824564"},
             follow=True,
         )
         self.assertEqual(res.status_code, 200)
-        p1 = Patient.objects.get(phone="9998887770")
+        p1 = Patient.objects.get(phone="7776824564")
 
         # Registering another family member with the same mobile succeeds directly in 1 step
         res_family = self.client.post(
             reverse("patients:patient_create"),
-            {"full_name": "Meera Child", "gender": "F", "age_years": 12, "phone": "9998887770"},
+            {"full_name": "Meera Child", "gender": "F", "age_years": 12, "phone": "7776824564"},
             follow=True,
         )
         self.assertEqual(res_family.status_code, 200)
-        self.assertEqual(Patient.objects.filter(phone="9998887770").count(), 2)
-        p2 = Patient.objects.get(phone="9998887770", full_name="Meera Child")
+        self.assertEqual(Patient.objects.filter(phone="7776824564").count(), 2)
+        p2 = Patient.objects.get(phone="7776824564", full_name="Meera Child")
         self.assertNotEqual(p1.uhid, p2.uhid)
 
         # Searching by shared phone returns all family members; searching phone + name narrows cleanly
-        search_phone = self.client.get(reverse("patients:patient_search_json") + "?q=9998887770").json()
+        search_phone = self.client.get(reverse("patients:patient_search_json") + "?q=7776824564").json()
         self.assertEqual(len(search_phone["results"]), 2)
-        search_combo = self.client.get(reverse("patients:patient_search_json") + "?q=9998887770+Child").json()
+        search_combo = self.client.get(reverse("patients:patient_search_json") + "?q=7776824564+Child").json()
         self.assertEqual(len(search_combo["results"]), 1)
         self.assertEqual(search_combo["results"][0]["id"], p2.pk)
 
@@ -225,13 +233,13 @@ class HospitalEndToEndTests(TestCase):
         self.assertContains(detail, "Same Mobile (1)")
         self.assertContains(detail, p2.uhid)
 
-        directory = self.client.get(reverse("patients:patient_list") + "?q=9998887770")
+        directory = self.client.get(reverse("patients:patient_list") + "?q=7776824564")
         self.assertContains(directory, f'data-row-href="{detail_url}"')
         self.assertContains(directory, "2 on same mobile")
 
     def test_appointments_slots_blockouts_reschedule_and_followups(self):
         """Doctor blockouts hide slots, reschedule preserves chain, and followups convert cleanly."""
-        patient = Patient.objects.create(full_name="Kabir Rao", phone="9111222333", age_years=29)
+        patient = Patient.objects.create(full_name="Kabir Rao", phone="7776824564", age_years=29)
         today = timezone.localdate()
         days_ahead = (0 - today.weekday()) % 7 or 7
         next_monday = today + timedelta(days=days_ahead)
@@ -333,7 +341,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_rbac_isolation_and_clinical_handoffs(self):
         """Enforce strict role isolation across Dental, Eye, Billing, Medical, Opticals, and Cross-Referrals."""
-        patient = Patient.objects.create(full_name="Sunita Verma", phone="9000111222", age_years=58)
+        patient = Patient.objects.create(full_name="Sunita Verma", phone="7776824564", age_years=58)
         today = timezone.localdate()
         den_apt = Appointment.objects.create(
             patient=patient,
@@ -569,7 +577,7 @@ class HospitalEndToEndTests(TestCase):
         # Valid POST with X-Modal-Form: 1 returns JSON {"ok": true, "redirect": ...}
         ok_res = self.client.post(
             reverse("patients:patient_create"),
-            {"full_name": "Modal Test Patient", "gender": "M", "age_years": 30, "phone": "9888777666"},
+            {"full_name": "Modal Test Patient", "gender": "M", "age_years": 30, "phone": "7776824564"},
             HTTP_X_MODAL_FORM="1",
         )
         self.assertEqual(ok_res.status_code, 200)
@@ -607,7 +615,7 @@ class HospitalEndToEndTests(TestCase):
                 "short_code": "AC",
                 "tagline": "Multi-Specialty Care",
                 "uhid_prefix": "AC",
-                "phone": "+91 90000 55555",
+                "phone": "+91 77768 24564",
                 "address": "Suite 10, Health Plaza",
                 "default_print_footer": "Thank you for choosing Apex Care!",
                 "sync_unit_titles": "on",
@@ -623,7 +631,7 @@ class HospitalEndToEndTests(TestCase):
         self.assertContains(dash, "AC")
 
         # Newly registered patient uses updated UHID prefix
-        new_patient = Patient.objects.create(full_name="Tenant Test Patient", phone="9666555444", age_years=22)
+        new_patient = Patient.objects.create(full_name="Tenant Test Patient", phone="9373453785", age_years=22)
         self.assertTrue(new_patient.uhid.startswith("AC-"))
 
         # Unit titles synced dynamically
@@ -732,7 +740,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_dental_super_admin_unit_isolation_and_dual_receptionist(self):
         """Dental Super Admin has full Dental control but is blocked from Eye/Developer views; Receptionist spans Dental+Eye safely."""
-        patient = Patient.objects.create(full_name="Unit Scope Patient", phone="9123456780", age_years=40)
+        patient = Patient.objects.create(full_name="Unit Scope Patient", phone="7776824564", age_years=40)
         dental_inv = Invoice.objects.create(
             billing_unit=self.dental_unit, patient=patient, invoice_date=timezone.localdate(), created_by=self.developer
         )
@@ -855,7 +863,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_appointment_management_clarity_timeline_and_controls(self):
         """Verify live wait metrics, queue KPIs, patient overlap guard, detail timeline, recall status & schedule lifecycle."""
-        patient = Patient.objects.create(full_name="Clarity Test Patient", phone="9555444333", age_years=35)
+        patient = Patient.objects.create(full_name="Clarity Test Patient", phone="7776824564", age_years=35)
         today = timezone.localdate()
         days_ahead = (0 - today.weekday()) % 7 or 7
         next_monday = today + timedelta(days=days_ahead)
@@ -1004,7 +1012,7 @@ class HospitalEndToEndTests(TestCase):
             reverse("appointments:quick_walkin"),
             {
                 "full_name": "Kiran Mehta",
-                "phone": "9444333222",
+                "phone": "7776824564",
                 "age_years": "42",
                 "gender": "M",
                 "billing_unit": self.dental_unit.pk,
@@ -1017,7 +1025,7 @@ class HospitalEndToEndTests(TestCase):
         self.assertEqual(qpost1.status_code, 200)
         self.assertTrue(qpost1.json()["ok"])
 
-        pat = Patient.objects.get(phone="9444333222")
+        pat = Patient.objects.get(phone="7776824564")
         den_apt = Appointment.objects.get(patient=pat, billing_unit=self.dental_unit)
         self.assertEqual(den_apt.status, Appointment.Status.CHECKED_IN)
         self.assertTrue(den_apt.token_number.startswith("D-"))
@@ -1039,7 +1047,7 @@ class HospitalEndToEndTests(TestCase):
         eye_apt = Appointment.objects.get(patient=pat, billing_unit=self.eye_unit)
         self.assertEqual(eye_apt.status, Appointment.Status.CHECKED_IN)
         self.assertTrue(eye_apt.token_number.startswith("E-"))
-        self.assertEqual(Patient.objects.filter(phone="9444333222").count(), 1)
+        self.assertEqual(Patient.objects.filter(phone="7776824564").count(), 1)
 
         # 4. Reception views Waiting Token Queue board & clicks Call Next for Dental
         board_res = self.client.get(reverse("appointments:token_queue"))
@@ -1075,11 +1083,11 @@ class HospitalEndToEndTests(TestCase):
         """360 profile exposes last visit, applied treatment sittings, lab/diagnostics, referrals, and orders cleanly."""
         patient = Patient.objects.create(
             full_name="Meera Joshi",
-            phone="9333444555",
+            phone="7776824564",
             age_years=48,
             city="Nashik",
             emergency_contact_name="Rohan Joshi",
-            emergency_contact_phone="9333444000",
+            emergency_contact_phone="9373453785",
         )
         today = timezone.localdate()
         den_past = Appointment.objects.create(
@@ -1276,7 +1284,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_simplified_daily_workflows_dashboard_clinical_billing_and_rx(self):
         """Streamlined role-scoped dashboard, 1-click clinical handoffs, grouped billing & Rx filter persistence."""
-        patient = Patient.objects.create(full_name="Ananya Deshmukh", phone="9222111000", age_years=32)
+        patient = Patient.objects.create(full_name="Ananya Deshmukh", phone="7776824564", age_years=32)
         today = timezone.localdate()
 
         # 1. Role-scoped Dashboard quick desk actions
@@ -1441,7 +1449,7 @@ class HospitalEndToEndTests(TestCase):
             {
                 "full_name": "Future Test",
                 "gender": "M",
-                "phone": "9000001111",
+                "phone": "7776824564",
                 "date_of_birth": (today + timedelta(days=5)).isoformat(),
             },
             HTTP_X_MODAL_FORM="1",
@@ -1456,14 +1464,14 @@ class HospitalEndToEndTests(TestCase):
             {
                 "full_name": "Suresh Pawar",
                 "gender": "M",
-                "phone": "9000002222",
+                "phone": "9373453785",
                 "date_of_birth": sample_dob.isoformat(),
             },
             HTTP_X_MODAL_FORM="1",
         )
         self.assertEqual(ok_res.status_code, 200)
         self.assertTrue(ok_res.json()["ok"])
-        created = Patient.objects.get(phone="9000002222")
+        created = Patient.objects.get(phone="9373453785")
         self.assertEqual(created.age_years, exp_yrs)
         self.assertEqual(created.age_months, exp_mos)
 
@@ -1496,7 +1504,7 @@ class HospitalEndToEndTests(TestCase):
                 "inline": "1",
                 "full_name": "Ramesh Verma",
                 "gender": "M",
-                "phone": "9000003333",
+                "phone": "7776824564",
                 "age_years": 35,
             },
             HTTP_X_MODAL_FORM="1",
@@ -1517,7 +1525,7 @@ class HospitalEndToEndTests(TestCase):
                 "inline": "1",
                 "full_name": "Sunita Verma",
                 "gender": "F",
-                "phone": "9000003333",
+                "phone": "7776824564",
                 "age_years": 31,
             },
             HTTP_X_MODAL_FORM="1",
@@ -1526,12 +1534,12 @@ class HospitalEndToEndTests(TestCase):
         shared_payload = shared_inline.json()
         self.assertTrue(shared_payload["ok"])
         self.assertEqual(shared_payload["patient"]["name"], "Sunita Verma")
-        self.assertEqual(Patient.objects.filter(phone="9000003333").count(), 2)
-        self.assertIn("9000003333", shared_payload["patient"]["option_label"])
+        self.assertEqual(Patient.objects.filter(phone="7776824564").count(), 2)
+        self.assertIn("7776824564", shared_payload["patient"]["option_label"])
 
     def test_tooth_chart_entry_persists_prefills_and_renders_summary(self):
         """Tagging adult/pediatric teeth persists records, updates cleanly in-visit, and prefills modal data."""
-        patient = Patient.objects.create(full_name="Kabir Dental", phone="9000004444", age_years=10)
+        patient = Patient.objects.create(full_name="Kabir Dental", phone="7776824564", age_years=10)
         apt = Appointment.objects.create(
             patient=patient,
             billing_unit=self.dental_unit,
@@ -1581,7 +1589,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_invoice_sequential_payments_refunds_and_transaction_delete_recalculate(self):
         """Sequential prefetched invoice payments recalculate exact totals, guard overpay/refund, and allow receipt removal."""
-        patient = Patient.objects.create(full_name="Suresh Billing", phone="9000005555", age_years=30)
+        patient = Patient.objects.create(full_name="Suresh Billing", phone="7776824564", age_years=30)
         inv = Invoice.objects.create(
             billing_unit=self.dental_unit,
             patient=patient,
@@ -1676,7 +1684,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_dashboard_collections_billed_credited_and_due_lifecycle(self):
         """Dashboard tracks Billed Today, Credited Today (all receipts today), and reduces Pending Due whenever payments are received."""
-        patient = Patient.objects.create(full_name="Dashboard Billing Patient", phone="9000006666", age_years=40)
+        patient = Patient.objects.create(full_name="Dashboard Billing Patient", phone="7776824564", age_years=40)
         srv = ServiceItem.objects.filter(billing_unit=self.dental_unit).first()
 
         # Yesterday's unpaid invoice (₹400.00 due)
@@ -1803,7 +1811,7 @@ class HospitalEndToEndTests(TestCase):
             default_price=Decimal("250.00"),
         )
         used_srv = ServiceItem.objects.get(code="DEN-CON-01")
-        patient = Patient.objects.create(full_name="Tariff Guard Patient", phone="9000007777", age_years=28)
+        patient = Patient.objects.create(full_name="Tariff Guard Patient", phone="7776824564", age_years=28)
         BillableOrder.objects.create(
             patient=patient,
             billing_unit=self.dental_unit,
@@ -1845,7 +1853,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_invoice_modal_send_to_billing_counter_and_doctor_invoice_flexibility(self):
         """Doctors and billing staff can send items from Generate Unit Invoice directly to Billing Counter or generate an invoice immediately."""
-        patient = Patient.objects.create(full_name="Sandip Billing Flow", phone="9000008888", age_years=25)
+        patient = Patient.objects.create(full_name="Sandip Billing Flow", phone="7776824564", age_years=25)
         den_srv = ServiceItem.objects.get(code="DEN-PRO-02")
 
         # 1. Dentist sees + New Invoice on Patient 360 and sees BOTH Send to Billing Counter & Generate Invoice
@@ -1959,7 +1967,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_optical_rx_prefills_updates_single_record_and_deletes_cleanly(self):
         """Optical Glass Prescription form prefills existing visit Rx, updates it in place instead of duplicating, and allows delete."""
-        patient = Patient.objects.create(full_name="Kabir Opticals", phone="9000009999", age_years=29)
+        patient = Patient.objects.create(full_name="Kabir Opticals", phone="7776824564", age_years=29)
         apt = Appointment.objects.create(
             patient=patient,
             billing_unit=self.eye_unit,
@@ -2032,9 +2040,9 @@ class HospitalEndToEndTests(TestCase):
     def test_opd_queue_status_tabs_and_default_in_consult_filter(self):
         """Dental & Eye OPD queues show dynamic colored top status tabs and default to In Consultation."""
         today = timezone.localdate()
-        p_in = Patient.objects.create(full_name="Queue Consult Patient", phone="9000011101", age_years=30)
-        p_wait = Patient.objects.create(full_name="Queue Waiting Patient", phone="9000011102", age_years=31)
-        p_done = Patient.objects.create(full_name="Queue Done Patient", phone="9000011103", age_years=32)
+        p_in = Patient.objects.create(full_name="Queue Consult Patient", phone="7776824564", age_years=30)
+        p_wait = Patient.objects.create(full_name="Queue Waiting Patient", phone="9373453785", age_years=31)
+        p_done = Patient.objects.create(full_name="Queue Done Patient", phone="7776824564", age_years=32)
 
         Appointment.objects.create(
             patient=p_in,
@@ -2121,7 +2129,7 @@ class HospitalEndToEndTests(TestCase):
 
     def test_dental_treatment_plan_details_update_and_delete(self):
         """Dental EMR and Patient 360 expose full Treatment Plan Details modal with sitting log, edit, and delete."""
-        patient = Patient.objects.create(full_name="Plan Details Patient", phone="9000012222", age_years=35)
+        patient = Patient.objects.create(full_name="Plan Details Patient", phone="7776824564", age_years=35)
         today = timezone.localdate()
         apt = Appointment.objects.create(
             patient=patient,
@@ -2220,7 +2228,7 @@ class HospitalEndToEndTests(TestCase):
         today = timezone.localdate()
         patient = Patient.objects.create(
             full_name="Report Export & Patient",
-            phone="9000099999",
+            phone="7776824564",
             age_years=42,
             city="Pune",
         )
@@ -2371,14 +2379,14 @@ class HospitalEndToEndTests(TestCase):
             date_of_birth=date(1992, 5, 14),
             age_years=34,
             age_months=6,
-            phone="9822001122",
-            alt_phone="9822001133",
+            phone="7776824564",
+            alt_phone="9373453785",
             email="anita.verma@example.com",
             blood_group="B+",
             address="Flat 402, Lotus Residency, MG Road",
             city="Pune",
             emergency_contact_name="Rajesh Verma",
-            emergency_contact_phone="9822001199",
+            emergency_contact_phone="07776824564",
             family_relation="Spouse",
             created_by=self.reception,
         )
@@ -2400,15 +2408,15 @@ class HospitalEndToEndTests(TestCase):
         for expected in (
             patient.uhid,
             "Anita Verma",
-            "9822001122",
-            "9822001133",
+            "7776824564",
+            "9373453785",
             "anita.verma@example.com",
             "Flat 402, Lotus Residency, MG Road",
             "Pune",
             "14 May 1992",
             "B+",
             "Rajesh Verma",
-            "9822001199",
+            "07776824564",
             "Spouse",
             "Edit / Update Details",
         ):
@@ -2443,14 +2451,14 @@ class HospitalEndToEndTests(TestCase):
                 "date_of_birth": "1992-05-14",
                 "age_years": 34,
                 "age_months": 6,
-                "phone": "9822009900",
-                "alt_phone": "9822009911",
+                "phone": "9373453785",
+                "alt_phone": "7776824564",
                 "email": "anita.updated@example.com",
                 "blood_group": "O+",
                 "address": "Suite 901, Phoenix Tower, Camp",
                 "city": "Nashik",
                 "emergency_contact_name": "Sunita Verma",
-                "emergency_contact_phone": "9822009922",
+                "emergency_contact_phone": "+91 77768 24564",
                 "family_relation": "Self",
                 "next": dir_url,
             },
@@ -2461,14 +2469,14 @@ class HospitalEndToEndTests(TestCase):
 
         patient.refresh_from_db()
         self.assertEqual(patient.full_name, "Anita R. Verma")
-        self.assertEqual(patient.phone, "9822009900")
-        self.assertEqual(patient.alt_phone, "9822009911")
+        self.assertEqual(patient.phone, "9373453785")
+        self.assertEqual(patient.alt_phone, "7776824564")
         self.assertEqual(patient.email, "anita.updated@example.com")
         self.assertEqual(patient.blood_group, "O+")
         self.assertEqual(patient.address, "Suite 901, Phoenix Tower, Camp")
         self.assertEqual(patient.city, "Nashik")
         self.assertEqual(patient.emergency_contact_name, "Sunita Verma")
-        self.assertEqual(patient.emergency_contact_phone, "9822009922")
+        self.assertEqual(patient.emergency_contact_phone, "+91 77768 24564")
         self.assertEqual(patient.family_relation, "Self")
 
     def test_branding_logos_favicon_billing_prints_and_reports(self):
@@ -2476,6 +2484,7 @@ class HospitalEndToEndTests(TestCase):
         import tempfile
         from io import BytesIO
         from django.core.files.uploadedfile import SimpleUploadedFile
+        import tempfile
         from django.test import override_settings
         from PIL import Image
         from prescriptions.models import MedicinePrescriptionItem
@@ -2526,7 +2535,7 @@ class HospitalEndToEndTests(TestCase):
                 self.assertContains(dash_res, hs_logo_url)
 
                 # 3. Create patient, invoice, and prescriptions using Dental Unit (with NO custom unit logo -> inherits Hospital Logo)
-                patient = Patient.objects.create(full_name="Logo Test Patient", phone="9000112233", age_years=30)
+                patient = Patient.objects.create(full_name="Logo Test Patient", phone="7776824564", age_years=30)
                 inv = Invoice.objects.create(
                     billing_unit=self.dental_unit,
                     patient=patient,
@@ -2597,4 +2606,2631 @@ class HospitalEndToEndTests(TestCase):
                 self.assertContains(inv_print_override, dental_logo_url)
                 self.assertContains(inv_print_override, hs_logo_url)  # favicon stays hospital logo
 
+    def test_sqlite_concurrency_hardening_and_invoice_double_bill_guard(self):
+        """SQLite WAL/IMMEDIATE options are active, notifications run outside atomic locks, and duplicate order billing returns 422."""
+        from unittest.mock import patch
+        from django.conf import settings
+        from django.db import connection
 
+        opts = settings.DATABASES["default"].get("OPTIONS", {})
+        self.assertGreaterEqual(opts.get("timeout", 0), 30)
+        self.assertEqual(opts.get("transaction_mode"), "IMMEDIATE")
+        self.assertIn("journal_mode=WAL", opts.get("init_command", ""))
+        self.assertIn("busy_timeout=30000", opts.get("init_command", ""))
+
+        with connection.cursor() as cur:
+            busy_ms = cur.execute("PRAGMA busy_timeout").fetchone()[0]
+        self.assertEqual(busy_ms, 30000)
+
+        patient = Patient.objects.create(full_name="Concurrency Patient", phone="7776824564", age_years=29)
+        srv = ServiceItem.objects.filter(billing_unit=self.dental_unit).first()
+        order = BillableOrder.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            service_item=srv,
+            description=srv.name,
+            quantity=1,
+            unit_price=Decimal("777.00"),
+            ordered_by=self.dentist,
+        )
+
+        # Ensure invoice_create_view exits its own transaction.atomic() block BEFORE triggering external HTTP notifications
+        expected_atomic_depth = len(connection.atomic_blocks)
+        observed_depths = []
+
+        def _capture_depth(*args, **kwargs):
+            observed_depths.append(len(connection.atomic_blocks))
+            return []
+
+        self.client.force_login(self.cashier)
+        post_payload = {
+            "billing_unit": self.dental_unit.pk,
+            "patient": patient.pk,
+            "fulfilled_order_ids": [order.pk],
+            "item_service_id": [srv.pk],
+            "item_description": [srv.name],
+            "item_quantity": ["1"],
+            "item_price": ["777.00"],
+            "item_tax": ["0.00"],
+            "discount_amount": "0.00",
+            "initial_payment_amount": "777.00",
+            "initial_payment_mode": "CASH",
+        }
+        with patch("notifications.services.trigger_auto_notification", side_effect=_capture_depth):
+            first_res = self.client.post(
+                reverse("billing:invoice_create") + f"?orders={order.pk}",
+                post_payload,
+                HTTP_X_MODAL_FORM="1",
+            )
+            self.assertEqual(first_res.status_code, 200)
+            self.assertTrue(first_res.json().get("ok"))
+            self.assertEqual(observed_depths, [expected_atomic_depth, expected_atomic_depth])
+
+            # Duplicate submission for already-billed order must fail cleanly with 422 instead of double billing
+            second_res = self.client.post(
+                reverse("billing:invoice_create") + f"?orders={order.pk}",
+                post_payload,
+                HTTP_X_MODAL_FORM="1",
+            )
+            self.assertEqual(second_res.status_code, 422)
+            self.assertContains(second_res, "already been billed", status_code=422)
+
+    def test_billing_unit_full_crud_create_view_edit_delete_and_rbac(self):
+        """Developer can Create, View Details, Edit/Toggle Active, and safely Delete BillingUnits with dependency guards."""
+        self.client.force_login(self.developer)
+        units_url = f"{reverse('core:settings')}?tab=units"
+
+        # 1. Settings Hub -> Billing Units tab displays Add Billing Unit button + filters
+        hub_res = self.client.get(reverse("core:settings"), {"tab": "units"})
+        self.assertEqual(hub_res.status_code, 200)
+        self.assertContains(hub_res, "+ Add Billing Unit")
+        self.assertContains(hub_res, reverse("core:billing_unit_create"))
+
+        # 2. Duplicate code check returns 422 validation error cleanly
+        create_url = reverse("core:billing_unit_create")
+        dup_res = self.client.post(
+            create_url,
+            {
+                "code": "dental",
+                "name": "Duplicate Dental",
+                "billing_title": "DUP DENTAL",
+                "invoice_prefix": "DEN",
+                "next_invoice_seq": 1,
+                "token_prefix": "D",
+                "display_order": 5,
+                "accent_color": "#28375C",
+                "is_active": "on",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(dup_res.status_code, 422)
+        self.assertContains(dup_res, "already exists", status_code=422)
+
+        # 3. Create custom BillingUnit ("LAB")
+        create_res = self.client.post(
+            create_url,
+            {
+                "code": "lab",
+                "name": "Pathology & Diagnostics",
+                "billing_title": "CAREPLUS LAB & DIAGNOSTICS",
+                "subtitle": "Hematology & Biochemistry Lab",
+                "invoice_prefix": "lab",
+                "next_invoice_seq": 100,
+                "token_prefix": "l",
+                "display_order": 6,
+                "phone": "7776824564",
+                "tax_id": "27LABGST123",
+                "accent_color": "#0F766E",
+                "footer_notes": "Reports ready within 24 hours.",
+                "is_clinical": "",
+                "is_billing_active": "on",
+                "is_active": "on",
+                "next": units_url,
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(create_res.status_code, 200)
+        self.assertEqual(create_res.json(), {"ok": True, "redirect": units_url})
+
+        lab_unit = BillingUnit.objects.get(code="LAB")
+        self.assertEqual(lab_unit.invoice_prefix, "LAB")
+        self.assertEqual(lab_unit.token_prefix, "L")
+        self.assertEqual(lab_unit.next_invoice_seq, 100)
+
+        # Search & View Details modal
+        search_res = self.client.get(reverse("core:settings"), {"tab": "units", "q": "Pathology"})
+        self.assertContains(search_res, "CAREPLUS LAB &amp; DIAGNOSTICS")
+        detail_res = self.client.get(reverse("core:billing_unit_detail", args=[lab_unit.pk]), HTTP_X_MODAL_FORM="1")
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertContains(detail_res, "27LABGST123")
+        self.assertContains(detail_res, "CAREPLUS LAB &amp; DIAGNOSTICS")
+
+        # 4. Edit & mark inactive -> remains manageable in Settings Hub (ALL / INACTIVE) while code stays immutable
+        edit_res = self.client.post(
+            reverse("core:billing_unit_edit", args=[lab_unit.pk]),
+            {
+                "code": "HACKED",
+                "name": "Pathology Lab Updated",
+                "billing_title": "CAREPLUS PATHOLOGY LAB",
+                "invoice_prefix": "PAT",
+                "next_invoice_seq": 105,
+                "token_prefix": "P",
+                "display_order": 7,
+                "accent_color": "#28375C",
+                "is_clinical": "",
+                "is_billing_active": "on",
+                "is_active": "",
+                "next": units_url,
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(edit_res.status_code, 200)
+        lab_unit.refresh_from_db()
+        self.assertEqual(lab_unit.code, "LAB")
+        self.assertEqual(lab_unit.name, "Pathology Lab Updated")
+        self.assertEqual(lab_unit.invoice_prefix, "PAT")
+        self.assertFalse(lab_unit.is_active)
+
+        inact_res = self.client.get(reverse("core:settings"), {"tab": "units", "status": "INACTIVE"})
+        self.assertContains(inact_res, "Pathology Lab Updated")
+
+        # 5. Linked service blocks delete with warning popup; removing dependency allows clean delete
+        srv = ServiceItem.objects.create(
+            billing_unit=lab_unit,
+            category=ServiceItem.Category.DIAGNOSTIC,
+            code="LAB-CBC-01",
+            name="Complete Blood Count",
+            default_price=Decimal("350.00"),
+        )
+        del_url = reverse("core:billing_unit_delete", args=[lab_unit.pk])
+        blocked_get = self.client.get(del_url, HTTP_X_MODAL_FORM="1")
+        self.assertContains(blocked_get, "Cannot Delete Billing Unit")
+        self.assertContains(blocked_get, "1 service tariff item(s)")
+        blocked_post = self.client.post(del_url, {"next": units_url}, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(blocked_post.status_code, 422)
+        self.assertTrue(BillingUnit.objects.filter(pk=lab_unit.pk).exists())
+
+        srv.delete()
+        ok_get = self.client.get(del_url, HTTP_X_MODAL_FORM="1")
+        self.assertContains(ok_get, "Confirm Delete Billing Unit")
+        ok_post = self.client.post(del_url, {"next": units_url}, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(ok_post.status_code, 200)
+        self.assertEqual(ok_post.json(), {"ok": True, "redirect": units_url})
+        self.assertFalse(BillingUnit.objects.filter(pk=lab_unit.pk).exists())
+
+        # 6. Cross-unit isolation: dental_admin cannot manage Eye unit
+        self.client.force_login(self.dental_admin)
+        self.assertEqual(self.client.get(reverse("core:billing_unit_detail", args=[self.eye_unit.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("core:billing_unit_edit", args=[self.eye_unit.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("core:billing_unit_delete", args=[self.eye_unit.pk])).status_code, 403)
+
+    def test_quick_walkin_inline_consulting_doctor_quick_add(self):
+        """Quick Walk-In Token Consulting Doctor dropdown offers inline '+ Add New Consulting Doctor' modal creation for admin.staff users."""
+        import json
+
+        walkin_url = reverse("appointments:quick_walkin")
+        staff_create_url = reverse("accounts:staff_create")
+
+        # 1. Reception (without admin.staff) does not receive inline doctor quick-add controls
+        self.client.force_login(self.reception)
+        rec_resp = self.client.get(walkin_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(rec_resp.status_code, 200)
+        self.assertNotContains(rec_resp, "data-quick-add-url")
+        self.assertNotContains(rec_resp, "Consulting Doctor *")
+
+        # 2. Developer (with admin.staff) receives data-quick-add-* attributes on Consulting Doctor
+        self.client.force_login(self.developer)
+        dev_resp = self.client.get(walkin_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(dev_resp.status_code, 200)
+        self.assertContains(dev_resp, f'data-quick-add-url="{staff_create_url}?inline=1&amp;doctor=1"')
+        self.assertContains(dev_resp, 'data-quick-add-label="Add New Consulting Doctor"')
+        self.assertContains(dev_resp, 'data-quick-add-unit-selector="#id_billing_unit"')
+        self.assertNotContains(dev_resp, "Consulting Doctor *")
+
+        # 3. Opening inline doctor preset modal pre-fills name, doctor flag, and clinical unit
+        preset_url = f"{staff_create_url}?inline=1&doctor=1&unit={self.dental_unit.pk}&name=Dr.+Anil+Patel"
+        preset_get = self.client.get(preset_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(preset_get.status_code, 200)
+        self.assertContains(preset_get, "Add New Consulting Doctor")
+        self.assertContains(preset_get, "Save &amp; Select Doctor")
+        self.assertContains(preset_get, 'value="Dr."')
+        self.assertContains(preset_get, 'value="Anil Patel"')
+        self.assertIn("appointments.is_doctor", preset_get.context["selected_features"])
+
+        # 4. Inline doctor preset rejects submissions lacking appointments.is_doctor
+        invalid_post = self.client.post(
+            f"{staff_create_url}?inline=1&doctor=1&unit={self.dental_unit.pk}",
+            {
+                "inline": "1",
+                "doctor_preset": "1",
+                "preset_unit": str(self.dental_unit.pk),
+                "username": "non_doc_user",
+                "first_name": "Not",
+                "last_name": "Doctor",
+                "password": "TestPassword@123",
+                "override_role_features": "on",
+                "assigned_units": [str(self.dental_unit.pk)],
+                "consultation_fee": "0",
+                "max_discount_percent": "0",
+                "is_active": "on",
+                "features": ["patients.view"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(invalid_post.status_code, 422)
+        self.assertFalse(User.objects.filter(username="non_doc_user").exists())
+
+        # 5. Valid inline doctor submission returns JSON payload for auto-selection & closes nested modal
+        valid_post = self.client.post(
+            f"{staff_create_url}?inline=1&doctor=1&unit={self.dental_unit.pk}",
+            {
+                "inline": "1",
+                "doctor_preset": "1",
+                "preset_unit": str(self.dental_unit.pk),
+                "username": "dr_anil_quick",
+                "first_name": "Dr. Anil",
+                "last_name": "Patel",
+                "password": "TestPassword@123",
+                "job_title": "Consulting Doctor",
+                "override_role_features": "on",
+                "assigned_units": [str(self.dental_unit.pk)],
+                "consultation_fee": "500.00",
+                "max_discount_percent": "10",
+                "is_active": "on",
+                "features": [
+                    "appointments.is_doctor",
+                    "patients.view",
+                    "appointments.view",
+                    "dental.queue",
+                    "dental.clinical",
+                ],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(valid_post.status_code, 200)
+        payload = valid_post.json()
+        new_doc = User.objects.get(username="dr_anil_quick")
+        self.assertTrue(new_doc.is_consulting_doctor)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["inline"])
+        self.assertEqual(payload["doctor"]["id"], str(new_doc.pk))
+        self.assertEqual(payload["doctor"]["unit_ids"], [str(self.dental_unit.pk)])
+        self.assertTrue(payload["doctor"]["is_consulting_doctor"])
+
+        # 6. Quick Walk-In Token unit_doctors_json includes the newly created doctor
+        walkin_after = self.client.get(walkin_url, HTTP_X_MODAL_FORM="1")
+        unit_map = json.loads(walkin_after.context["unit_doctors_json"])
+        dental_ids = [str(d["id"]) for d in unit_map.get(str(self.dental_unit.pk), [])]
+        self.assertIn(str(new_doc.pk), dental_ids)
+
+    def test_inline_quick_add_enabled_across_key_relational_dropdowns(self):
+        """Important relational dropdowns (units, services, roles, doctors, patients) expose selective inline quick-add."""
+        patient = Patient.objects.create(full_name="Meera Nair", phone="9373453785", age_years=30)
+        apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=timezone.localdate(),
+            created_by=self.reception,
+        )
+        eye_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.eye_unit,
+            doctor=self.ophthalmologist,
+            appointment_date=timezone.localdate(),
+            created_by=self.reception,
+        )
+        consult = DentalConsultation.objects.create(patient=patient, appointment=apt, dentist=self.dentist)
+        plan = DentalTreatmentPlan.objects.create(
+            patient=patient,
+            consultation=consult,
+            procedure_name="Composite Restoration",
+            estimated_cost=Decimal("1500.00"),
+        )
+
+        # 1. Billing Unit inline creation + ServiceItemForm / Booking / Invoice / Referral wiring
+        self.client.force_login(self.developer)
+        unit_create_url = reverse("core:billing_unit_create")
+        srv_create_url = reverse("billing:service_create")
+        role_create_url = reverse("accounts:role_create")
+        staff_create_url = reverse("accounts:staff_create")
+        patient_create_url = reverse("patients:patient_create")
+
+        unit_inline_get = self.client.get(
+            f"{unit_create_url}?inline=1&clinical=1&name=Ortho+Lab",
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(unit_inline_get.status_code, 200)
+        self.assertContains(unit_inline_get, "Create &amp; Select Unit")
+        self.assertContains(unit_inline_get, 'value="Ortho Lab"')
+
+        # Clinical preset rejects non-clinical inline submission
+        bad_unit_post = self.client.post(
+            f"{unit_create_url}?inline=1&clinical=1",
+            {
+                "inline": "1",
+                "clinical_preset": "1",
+                "code": "BADCLIN",
+                "name": "Non Clinical",
+                "billing_title": "Non Clinical",
+                "invoice_prefix": "BAD",
+                "next_invoice_seq": "1",
+                "token_prefix": "B",
+                "display_order": "99",
+                "accent_color": "#28375C",
+                "is_billing_active": "on",
+                "is_active": "on",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(bad_unit_post.status_code, 422)
+
+        ok_unit_post = self.client.post(
+            f"{unit_create_url}?inline=1&clinical=1",
+            {
+                "inline": "1",
+                "clinical_preset": "1",
+                "code": "PHYSIO",
+                "name": "Physiotherapy Unit",
+                "billing_title": "CarePlus Physiotherapy Clinic",
+                "invoice_prefix": "PHY",
+                "next_invoice_seq": "1",
+                "token_prefix": "P",
+                "display_order": "12",
+                "accent_color": "#28375C",
+                "is_clinical": "on",
+                "is_billing_active": "on",
+                "is_active": "on",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(ok_unit_post.status_code, 200)
+        unit_payload = ok_unit_post.json()
+        new_unit = BillingUnit.objects.get(code="PHYSIO")
+        self.assertTrue(unit_payload["ok"])
+        self.assertEqual(unit_payload["record"]["id"], str(new_unit.pk))
+        self.assertEqual(unit_payload["record"]["invoice_label"], "CarePlus Physiotherapy Clinic (PHY-)")
+
+        # Service create modal exposes Billing Unit quick-add; inline service create omits nested unit quick-add
+        srv_modal = self.client.get(srv_create_url, HTTP_X_MODAL_FORM="1")
+        self.assertContains(srv_modal, f'data-quick-add-url="{unit_create_url}?inline=1"')
+
+        srv_inline_get = self.client.get(
+            f"{srv_create_url}?inline=1&unit={self.dental_unit.pk}&name=Zirconia+Crown",
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(srv_inline_get.status_code, 200)
+        self.assertContains(srv_inline_get, "Save &amp; Select Service")
+        self.assertContains(srv_inline_get, 'value="Zirconia Crown"')
+        self.assertNotContains(srv_inline_get, f'data-quick-add-url="{unit_create_url}')
+
+        srv_inline_post = self.client.post(
+            f"{srv_create_url}?inline=1&unit={self.dental_unit.pk}",
+            {
+                "inline": "1",
+                "preset_unit": str(self.dental_unit.pk),
+                "billing_unit": str(self.dental_unit.pk),
+                "category": ServiceItem.Category.PROCEDURE,
+                "code": "DEN-ZIR-99",
+                "name": "Zirconia Crown Premium",
+                "default_price": "7500.00",
+                "tax_percent": "5.00",
+                "is_active": "on",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(srv_inline_post.status_code, 200)
+        srv_payload = srv_inline_post.json()
+        new_srv = ServiceItem.objects.get(code="DEN-ZIR-99")
+        self.assertEqual(srv_payload["record"]["id"], str(new_srv.pk))
+        self.assertEqual(srv_payload["record"]["price"], "7500.00")
+
+        # 2. Dynamic Role inline creation & non-nested Staff modal role quick-add
+        role_inline_get = self.client.get(f"{role_create_url}?inline=1&name=OPD+Coordinator", HTTP_X_MODAL_FORM="1")
+        self.assertEqual(role_inline_get.status_code, 200)
+        self.assertContains(role_inline_get, "Save &amp; Select Role")
+        self.assertContains(role_inline_get, 'value="OPD Coordinator"')
+
+        role_inline_post = self.client.post(
+            f"{role_create_url}?inline=1",
+            {
+                "inline": "1",
+                "name": "OPD Coordinator",
+                "description": "Coordinates OPD desk",
+                "default_units": [str(self.dental_unit.pk)],
+                "is_active": "on",
+                "features": ["patients.view", "appointments.view"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(role_inline_post.status_code, 200)
+        role_payload = role_inline_post.json()
+        new_role = DynamicRole.objects.get(name="OPD Coordinator")
+        self.assertEqual(role_payload["record"]["id"], str(new_role.pk))
+        self.assertEqual(role_payload["record"]["features"], ["patients.view", "appointments.view"])
+
+        staff_modal = self.client.get(staff_create_url, HTTP_X_MODAL_FORM="1")
+        self.assertContains(staff_modal, f'data-quick-add-url="{role_create_url}?inline=1"')
+        # Inline staff doctor modal prevents nested-on-nested role creation
+        staff_inline_modal = self.client.get(f"{staff_create_url}?inline=1&doctor=1", HTTP_X_MODAL_FORM="1")
+        self.assertNotContains(staff_inline_modal, f'data-quick-add-url="{role_create_url}?inline=1"')
+
+        # 3. Booking, Reschedule, Schedules, and Invoice modals wire appropriate relational quick-add controls
+        book_resp = self.client.get(reverse("appointments:appointment_book"), HTTP_X_MODAL_FORM="1")
+        self.assertContains(book_resp, f'data-quick-add-url="{unit_create_url}?inline=1&amp;clinical=1"')
+        self.assertContains(book_resp, f'data-quick-add-url="{staff_create_url}?inline=1&amp;doctor=1"')
+        self.assertContains(book_resp, f'data-quick-add-url="{patient_create_url}?inline=1"')
+
+        resched_resp = self.client.get(reverse("appointments:appointment_reschedule", args=[apt.pk]), HTTP_X_MODAL_FORM="1")
+        self.assertContains(resched_resp, f'data-quick-add-url="{staff_create_url}?inline=1&amp;doctor=1"')
+
+        sched_resp = self.client.get(reverse("appointments:schedule_list"))
+        self.assertContains(sched_resp, f'data-quick-add-url="{staff_create_url}?inline=1&amp;doctor=1"')
+        self.assertContains(sched_resp, f'data-quick-add-url="{unit_create_url}?inline=1&amp;clinical=1"')
+
+        inv_resp = self.client.get(reverse("billing:invoice_create"), HTTP_X_MODAL_FORM="1")
+        self.assertContains(inv_resp, f'data-quick-add-url="{unit_create_url}?inline=1&amp;billing=1"')
+        self.assertContains(inv_resp, f'data-quick-add-url="{staff_create_url}?inline=1&amp;doctor=1"')
+        self.assertContains(inv_resp, f'data-quick-add-url="{patient_create_url}"')
+        self.assertContains(inv_resp, srv_create_url)
+
+        # 4. Clinical plans (Dental create/detail), Eye surgeries, and Cross-Referrals expose Service / Unit quick-add
+        dental_consult_resp = self.client.get(reverse("dental:consult", args=[apt.pk]))
+        self.assertContains(dental_consult_resp, f'data-quick-add-url="{srv_create_url}?inline=1&amp;unit={self.dental_unit.pk}"')
+        self.assertContains(dental_consult_resp, f'data-quick-add-url="{unit_create_url}?inline=1&amp;clinical=1"')
+
+        plan_detail_resp = self.client.get(reverse("dental:plan_detail", args=[plan.pk]), HTTP_X_MODAL_FORM="1")
+        self.assertContains(plan_detail_resp, f'data-quick-add-url="{srv_create_url}?inline=1&amp;unit={self.dental_unit.pk}"')
+
+        eye_exam_resp = self.client.get(reverse("ophthalmology:exam", args=[eye_apt.pk]))
+        self.assertContains(eye_exam_resp, f'data-quick-add-url="{srv_create_url}?inline=1&amp;unit={self.eye_unit.pk}"')
+        self.assertContains(eye_exam_resp, f'data-quick-add-url="{unit_create_url}?inline=1&amp;clinical=1"')
+
+        # 5. Non-master filter/list pages remain free of unnecessary quick-add popups
+        self.assertNotContains(self.client.get(reverse("appointments:appointment_list")), "data-quick-add-url")
+        self.assertNotContains(self.client.get(reverse("billing:invoice_list")), "data-quick-add-url")
+
+    def test_phase1_service_autocode_and_standard_catalog_sync(self):
+        """Service create auto-suggests code and Settings Sync Standard Catalog & Roles runs idempotently without touching users."""
+        import json
+        from core.models import AuditLog
+
+        srv_create_url = reverse("billing:service_create")
+        sync_url = reverse("core:setup_standard_catalog")
+
+        # Unauthorized users cannot trigger Sync Standard Catalog & Roles
+        self.client.force_login(self.reception)
+        self.assertEqual(self.client.post(sync_url).status_code, 403)
+        self.client.force_login(self.dental_admin)
+        self.assertEqual(self.client.post(sync_url).status_code, 403)
+
+        # Service Tariff create pre-fills default billing unit & suggested code
+        self.client.force_login(self.developer)
+        create_resp = self.client.get(srv_create_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(create_resp.status_code, 200)
+        initial_code = create_resp.context["form"].initial.get("code", "")
+        self.assertTrue(initial_code.startswith("DEN-"), f"Expected DEN- prefix, got {initial_code}")
+        suggestions = json.loads(create_resp.context["unit_code_suggestions_json"])
+        self.assertIn(str(self.eye_unit.pk), suggestions)
+        self.assertTrue(suggestions[str(self.eye_unit.pk)].startswith("EYE-"))
+
+        # Remove one standard ServiceItem & one DynamicRole, snapshot reception user, then sync
+        reception_pwd_before = self.reception.password
+        reception_role_before = self.reception.custom_role_id
+        ServiceItem.objects.filter(code="DEN-PRO-02").delete()
+        DynamicRole.objects.filter(name="Opticals Staff").delete()
+
+        settings_units = self.client.get(f"{reverse('core:settings')}?tab=units")
+        self.assertContains(settings_units, sync_url)
+
+        sync_resp = self.client.post(sync_url)
+        self.assertEqual(sync_resp.status_code, 302)
+        self.assertTrue(ServiceItem.objects.filter(code="DEN-PRO-02").exists())
+        self.assertTrue(DynamicRole.objects.filter(name="Opticals Staff").exists())
+        self.assertTrue(AuditLog.objects.filter(action="STANDARD_CATALOG_INITIALIZED").exists())
+
+        self.reception.refresh_from_db()
+        self.assertEqual(self.reception.password, reception_pwd_before)
+        self.assertEqual(self.reception.custom_role_id, reception_role_before)
+
+        # Repeat POST is strictly idempotent
+        srv_count = ServiceItem.objects.count()
+        role_count = DynamicRole.objects.count()
+        unit_count = BillingUnit.objects.count()
+        repeat_resp = self.client.post(sync_url)
+        self.assertEqual(repeat_resp.status_code, 302)
+        self.assertEqual(ServiceItem.objects.count(), srv_count)
+        self.assertEqual(DynamicRole.objects.count(), role_count)
+        self.assertEqual(BillingUnit.objects.count(), unit_count)
+
+    def test_phase1_pending_billable_order_edit_and_delete(self):
+        """Unbilled pending orders support edit, cross-unit validation, safe removal, and unit isolation."""
+        from core.models import AuditLog
+
+        patient = Patient.objects.create(full_name="Suresh Kulkarni", phone="7776824564", age_years=41)
+        den_srv_1 = ServiceItem.objects.get(code="DEN-PRO-01")
+        den_srv_2 = ServiceItem.objects.get(code="DEN-PRO-02")
+        eye_srv = ServiceItem.objects.get(code="EYE-CON-01")
+
+        ord_edit = BillableOrder.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            service_item=den_srv_1,
+            description=den_srv_1.name,
+            quantity=1,
+            unit_price=Decimal("1200.00"),
+            tax_percent=Decimal("0.00"),
+            ordered_by=self.dentist,
+        )
+        ord_del = BillableOrder.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            service_item=den_srv_2,
+            description=den_srv_2.name,
+            quantity=1,
+            unit_price=Decimal("1500.00"),
+            tax_percent=Decimal("0.00"),
+            ordered_by=self.dentist,
+        )
+        eye_ord = BillableOrder.objects.create(
+            patient=patient,
+            billing_unit=self.eye_unit,
+            service_item=eye_srv,
+            description=eye_srv.name,
+            quantity=1,
+            unit_price=Decimal("400.00"),
+            tax_percent=Decimal("0.00"),
+            ordered_by=self.ophthalmologist,
+        )
+        inv = Invoice.objects.create(
+            billing_unit=self.dental_unit,
+            patient=patient,
+            doctor=self.dentist,
+            created_by=self.dental_admin,
+        )
+        ord_billed = BillableOrder.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            service_item=den_srv_1,
+            description="Already Billed Item",
+            quantity=1,
+            unit_price=Decimal("500.00"),
+            status=BillableOrder.Status.BILLED,
+            invoice=inv,
+            ordered_by=self.dentist,
+        )
+
+        self.client.force_login(self.dental_admin)
+        edit_url = reverse("billing:order_edit", args=[ord_edit.pk])
+        del_url = reverse("billing:order_delete", args=[ord_del.pk])
+
+        # Links render in both Pending Orders desk and Patient 360 Ledger
+        queue_resp = self.client.get(reverse("billing:pending_orders"))
+        self.assertContains(queue_resp, edit_url)
+        self.assertContains(queue_resp, del_url)
+
+        p360_resp = self.client.get(reverse("patients:patient_detail", args=[patient.pk]))
+        self.assertContains(p360_resp, edit_url)
+        self.assertContains(p360_resp, del_url)
+
+        # Edit GET & cross-unit service rejection
+        self.assertEqual(self.client.get(edit_url, HTTP_X_MODAL_FORM="1").status_code, 200)
+        bad_edit = self.client.post(
+            edit_url,
+            {
+                "service_item": str(eye_srv.pk),
+                "description": "Wrong unit item",
+                "quantity": "1",
+                "unit_price": "400.00",
+                "tax_percent": "0.00",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(bad_edit.status_code, 422)
+
+        # Valid Edit POST updates record & logs audit
+        ok_edit = self.client.post(
+            edit_url,
+            {
+                "service_item": str(den_srv_2.pk),
+                "description": "Composite Tooth Filling (Updated)",
+                "quantity": "2",
+                "unit_price": "1600.00",
+                "tax_percent": "5.00",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(ok_edit.status_code, 200)
+        self.assertTrue(ok_edit.json()["ok"])
+        ord_edit.refresh_from_db()
+        self.assertEqual(ord_edit.service_item_id, den_srv_2.pk)
+        self.assertEqual(ord_edit.quantity, 2)
+        self.assertEqual(ord_edit.unit_price, Decimal("1600.00"))
+        self.assertTrue(AuditLog.objects.filter(action="BILLABLE_ORDER_UPDATED").exists())
+
+        # Remove GET warning modal & POST deletion of unbilled order
+        del_get = self.client.get(del_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(del_get.status_code, 200)
+        self.assertContains(del_get, "Confirm Remove Pending Order")
+        del_post = self.client.post(del_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(del_post.status_code, 200)
+        self.assertTrue(del_post.json()["ok"])
+        self.assertFalse(BillableOrder.objects.filter(pk=ord_del.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action="BILLABLE_ORDER_DELETED").exists())
+
+        # Billed order cannot be edited or deleted
+        self.assertContains(
+            self.client.get(reverse("billing:order_delete", args=[ord_billed.pk]), HTTP_X_MODAL_FORM="1"),
+            "Cannot Remove Order",
+        )
+        self.client.post(reverse("billing:order_delete", args=[ord_billed.pk]), HTTP_X_MODAL_FORM="1")
+        self.assertTrue(BillableOrder.objects.filter(pk=ord_billed.pk).exists())
+        self.client.post(
+            reverse("billing:order_edit", args=[ord_billed.pk]),
+            {"description": "Hacked", "quantity": "1", "unit_price": "1.00", "tax_percent": "0"},
+            HTTP_X_MODAL_FORM="1",
+        )
+        ord_billed.refresh_from_db()
+        self.assertEqual(ord_billed.description, "Already Billed Item")
+
+        # Cross-unit isolation: dental_admin cannot edit or remove Eye Hospital order
+        self.assertEqual(self.client.get(reverse("billing:order_edit", args=[eye_ord.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("billing:order_delete", args=[eye_ord.pk])).status_code, 403)
+        self.assertTrue(BillableOrder.objects.filter(pk=eye_ord.pk).exists())
+
+    def test_phase1_styled_app_dialog_replaces_native_popups(self):
+        """All templates and modal scripts use AppDialog / data-confirm-message instead of native confirm() or alert()."""
+        import re
+        from pathlib import Path
+        from django.conf import settings
+
+        root = Path(settings.BASE_DIR)
+        base_html = (root / "templates" / "base.html").read_text(encoding="utf-8")
+        self.assertIn('id="appDialogModal"', base_html)
+        modal_js = (root / "static" / "js" / "form-modal.js").read_text(encoding="utf-8")
+        self.assertIn("window.AppDialog", modal_js)
+
+        checked_templates = [
+            root / "templates" / "accounts" / "role_list.html",
+            root / "templates" / "appointments" / "schedule_list.html",
+            root / "templates" / "appointments" / "_detail_modal.html",
+            root / "templates" / "billing" / "invoice_detail.html",
+            root / "templates" / "billing" / "pending_orders.html",
+            root / "templates" / "ophthalmology" / "eye_exam.html",
+            root / "templates" / "ophthalmology" / "optometry_form.html",
+            root / "templates" / "ophthalmology" / "_optical_rx_modal.html",
+        ]
+        native_dialog_re = re.compile(r"(?<![.\w])(?:window\.)?(?:confirm|alert)\s*\((?!\s*opts\s*=)")
+        self.assertIn("AppDialog.alert(", modal_js)
+        self.assertIn("AppDialog.alert(", (root / "templates" / "billing" / "pending_orders.html").read_text(encoding="utf-8"))
+
+        for path in checked_templates:
+            text = path.read_text(encoding="utf-8")
+            self.assertFalse(native_dialog_re.search(text), f"Native confirm()/alert() still present in {path.name}")
+
+        for scan_dir in (root / "templates", root / "static" / "js"):
+            for file_path in scan_dir.rglob("*"):
+                if file_path.suffix in {".html", ".js"} and file_path.is_file():
+                    text = file_path.read_text(encoding="utf-8")
+                    self.assertFalse(
+                        native_dialog_re.search(text),
+                        f"Native confirm()/alert() found in {file_path.relative_to(root)}",
+                    )
+
+    def test_phase2_staff_and_role_crud_guards(self):
+        """Staff detail, active toggle, safe delete dependency blockers, and DynamicRole clone flow enforce RBAC & safety."""
+        from core.models import AuditLog
+
+        unused_user = User.objects.create_user(
+            username="temp_assistant",
+            password="TempPassword@123",
+            first_name="Temp",
+            last_name="Assistant",
+            job_title="Desk Assistant",
+        )
+        unused_user.assigned_units.add(self.dental_unit)
+
+        busy_user = User.objects.create_user(
+            username="busy_dentist",
+            password="BusyPassword@123",
+            first_name="Busy",
+            last_name="Dentist",
+            job_title="Associate Dentist",
+            override_role_features=True,
+            granted_features=["patients.view", "appointments.view", "appointments.is_doctor", "dental.clinical"],
+        )
+        busy_user.assigned_units.add(self.dental_unit)
+        p = Patient.objects.create(full_name="Staff Guard Patient", phone="7776824564", age_years=32)
+        Appointment.objects.create(
+            patient=p,
+            billing_unit=self.dental_unit,
+            doctor=busy_user,
+            appointment_date=timezone.localdate(),
+            status=Appointment.Status.BOOKED,
+            created_by=self.developer,
+        )
+
+        # Unit isolation: dental_admin cannot inspect, toggle, or delete ophthalmologist or developer
+        self.client.force_login(self.dental_admin)
+        self.assertEqual(self.client.get(reverse("accounts:staff_detail", args=[self.ophthalmologist.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("accounts:staff_toggle", args=[self.ophthalmologist.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("accounts:staff_delete", args=[self.developer.pk])).status_code, 403)
+
+        # Staff detail GET renders role, units & feature badges cleanly
+        detail_res = self.client.get(reverse("accounts:staff_detail", args=[unused_user.pk]), HTTP_X_MODAL_FORM="1")
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertContains(detail_res, "Temp Assistant")
+        self.assertContains(detail_res, self.dental_unit.name)
+
+        # Staff toggle deactivates and reactivates unused_user; self-deactivation is blocked
+        toggle_url = reverse("accounts:staff_toggle", args=[unused_user.pk])
+        t1 = self.client.post(toggle_url)
+        self.assertEqual(t1.status_code, 302)
+        unused_user.refresh_from_db()
+        self.assertFalse(unused_user.is_active)
+        t2 = self.client.post(toggle_url)
+        self.assertEqual(t2.status_code, 302)
+        unused_user.refresh_from_db()
+        self.assertTrue(unused_user.is_active)
+        self.assertTrue(AuditLog.objects.filter(action="STAFF_STATUS_TOGGLED").exists())
+
+        self.client.post(reverse("accounts:staff_toggle", args=[self.dental_admin.pk]))
+        self.dental_admin.refresh_from_db()
+        self.assertTrue(self.dental_admin.is_active)
+
+        # Staff with linked Appointment cannot be deleted (422 + offers Deactivate option)
+        busy_del_url = reverse("accounts:staff_delete", args=[busy_user.pk])
+        busy_get = self.client.get(busy_del_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(busy_get.status_code, 200)
+        self.assertContains(busy_get, "Cannot Delete Staff Account")
+        self.assertContains(busy_get, reverse("accounts:staff_toggle", args=[busy_user.pk]))
+        busy_post = self.client.post(busy_del_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(busy_post.status_code, 422)
+        self.assertTrue(User.objects.filter(pk=busy_user.pk).exists())
+
+        # Unused staff can be safely deleted
+        unused_del_url = reverse("accounts:staff_delete", args=[unused_user.pk])
+        ok_del = self.client.post(unused_del_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(ok_del.status_code, 200)
+        self.assertTrue(ok_del.json()["ok"])
+        self.assertFalse(User.objects.filter(pk=unused_user.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action="STAFF_DELETED").exists())
+
+        # Developer protections & DynamicRole Clone
+        self.client.force_login(self.developer)
+        dev_toggle = self.client.post(reverse("accounts:staff_toggle", args=[self.developer.pk]))
+        self.assertEqual(dev_toggle.status_code, 302)
+        self.developer.refresh_from_db()
+        self.assertTrue(self.developer.is_active)
+
+        src_role = DynamicRole.objects.filter(is_active=True).first()
+        self.assertIsNotNone(src_role)
+        role_list_res = self.client.get(reverse("accounts:role_list"))
+        self.assertContains(role_list_res, f"?clone={src_role.pk}")
+        clone_res = self.client.get(reverse("accounts:role_create") + f"?clone={src_role.pk}", HTTP_X_MODAL_FORM="1")
+        self.assertEqual(clone_res.status_code, 200)
+        self.assertContains(clone_res, f"{src_role.name} (Copy)")
+        self.assertEqual(set(clone_res.context["selected_features"]), set(src_role.features or []))
+
+    def test_phase2_appointments_schedules_followups_crud(self):
+        """Appointment edit/delete, Schedule edit, and Follow-Up edit/delete enforce dependency guards and unit scope."""
+        from core.models import AuditLog
+
+        patient = Patient.objects.create(full_name="Appt CRUD Patient", phone="9373453785", age_years=36)
+        today = timezone.localdate()
+
+        extra_dentist = User.objects.create_user(
+            username="dr_dental_two",
+            password="DocPassword@123",
+            first_name="Dr. Kavita",
+            last_name="Mehta",
+            override_role_features=True,
+            granted_features=["patients.view", "appointments.view", "appointments.is_doctor", "dental.clinical"],
+        )
+        extra_dentist.assigned_units.add(self.dental_unit)
+
+        booked_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=today + timedelta(days=3),
+            slot_time=time(11, 0),
+            status=Appointment.Status.BOOKED,
+            chief_reason="Tooth sensitivity",
+            created_by=self.reception,
+        )
+        # Reminder log alone should NOT block deleting an erroneous empty BOOKED appointment
+        AppointmentReminderLog.objects.create(
+            appointment=booked_apt,
+            channel=AppointmentReminderLog.Channel.CALL,
+            status=AppointmentReminderLog.Status.SENT,
+            notes="Confirming visit",
+            logged_by=self.reception,
+        )
+
+        linked_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=today + timedelta(days=4),
+            slot_time=time(11, 30),
+            status=Appointment.Status.BOOKED,
+            created_by=self.reception,
+        )
+        dental_srv = ServiceItem.objects.filter(billing_unit=self.dental_unit).first()
+        BillableOrder.objects.create(
+            patient=patient,
+            appointment=linked_apt,
+            billing_unit=self.dental_unit,
+            service_item=dental_srv,
+            description=dental_srv.name,
+            quantity=1,
+            unit_price=Decimal("300.00"),
+            ordered_by=self.reception,
+        )
+
+        completed_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=today - timedelta(days=1),
+            slot_time=time(10, 0),
+            status=Appointment.Status.COMPLETED,
+            created_by=self.reception,
+        )
+        eye_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.eye_unit,
+            doctor=self.ophthalmologist,
+            appointment_date=today + timedelta(days=2),
+            slot_time=time(12, 0),
+            status=Appointment.Status.BOOKED,
+            created_by=self.reception,
+        )
+
+        self.client.force_login(self.dental_admin)
+        # Unit isolation: dental_admin cannot edit or delete Eye appointment
+        self.assertEqual(self.client.get(reverse("appointments:appointment_edit", args=[eye_apt.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("appointments:appointment_delete", args=[eye_apt.pk])).status_code, 403)
+
+        # Appointment Edit updates doctor, visit type, chief_reason, notes
+        edit_url = reverse("appointments:appointment_edit", args=[booked_apt.pk])
+        self.assertEqual(self.client.get(edit_url, HTTP_X_MODAL_FORM="1").status_code, 200)
+        # Reject cross-unit Eye doctor on Dental appointment
+        bad_doc_edit = self.client.post(
+            edit_url,
+            {
+                "doctor": str(self.ophthalmologist.pk),
+                "appointment_type": Appointment.AppointmentType.FOLLOW_UP,
+                "source": Appointment.Source.PHONE,
+                "chief_reason": "Wrong doc test",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(bad_doc_edit.status_code, 422)
+
+        ok_edit = self.client.post(
+            edit_url,
+            {
+                "doctor": str(extra_dentist.pk),
+                "appointment_type": Appointment.AppointmentType.FOLLOW_UP,
+                "source": Appointment.Source.WALK_IN,
+                "chief_reason": "Updated Sensitivity Check",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(ok_edit.status_code, 200)
+        self.assertTrue(ok_edit.json()["ok"])
+        booked_apt.refresh_from_db()
+        self.assertEqual(booked_apt.doctor_id, extra_dentist.pk)
+        self.assertEqual(booked_apt.appointment_type, Appointment.AppointmentType.FOLLOW_UP)
+        self.assertEqual(booked_apt.chief_reason, "Updated Sensitivity Check")
+        self.assertTrue(AuditLog.objects.filter(action="APPOINTMENT_UPDATED").exists())
+
+        # Closed/completed appointment rejects edit with 422
+        closed_edit = self.client.post(
+            reverse("appointments:appointment_edit", args=[completed_apt.pk]),
+            {
+                "doctor": str(self.dentist.pk),
+                "appointment_type": Appointment.AppointmentType.NEW_CONSULT,
+                "source": Appointment.Source.PHONE,
+                "chief_reason": "Should fail",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(closed_edit.status_code, 422)
+
+        # Appointment with linked BillableOrder or COMPLETED status cannot be deleted (422)
+        self.assertEqual(
+            self.client.post(reverse("appointments:appointment_delete", args=[linked_apt.pk]), HTTP_X_MODAL_FORM="1").status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(reverse("appointments:appointment_delete", args=[completed_apt.pk]), HTTP_X_MODAL_FORM="1").status_code,
+            422,
+        )
+        self.assertTrue(Appointment.objects.filter(pk=linked_apt.pk).exists())
+        self.assertTrue(Appointment.objects.filter(pk=completed_apt.pk).exists())
+
+        # Empty BOOKED appointment deletes cleanly
+        ok_del = self.client.post(reverse("appointments:appointment_delete", args=[booked_apt.pk]), HTTP_X_MODAL_FORM="1")
+        self.assertEqual(ok_del.status_code, 200)
+        self.assertTrue(ok_del.json()["ok"])
+        self.assertFalse(Appointment.objects.filter(pk=booked_apt.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action="APPOINTMENT_DELETED").exists())
+
+        # Doctor Schedule Edit & Validation
+        sched = DoctorSchedule.objects.create(
+            doctor=extra_dentist,
+            billing_unit=self.dental_unit,
+            weekday=DoctorSchedule.Weekday.SUNDAY,
+            start_time=time(17, 0),
+            end_time=time(19, 0),
+            slot_duration_minutes=15,
+            max_walkins=4,
+            is_active=True,
+        )
+        sched_edit_url = reverse("appointments:schedule_edit", args=[sched.pk])
+        self.assertEqual(self.client.get(sched_edit_url, HTTP_X_MODAL_FORM="1").status_code, 200)
+        bad_sched = self.client.post(
+            sched_edit_url,
+            {
+                "doctor": str(extra_dentist.pk),
+                "billing_unit": str(self.dental_unit.pk),
+                "weekday": str(DoctorSchedule.Weekday.SUNDAY),
+                "start_time": "17:00",
+                "end_time": "19:30",
+                "slot_duration_minutes": "2",
+                "max_walkins": "8",
+                "is_active": "on",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(bad_sched.status_code, 422)
+        ok_sched = self.client.post(
+            sched_edit_url,
+            {
+                "doctor": str(extra_dentist.pk),
+                "billing_unit": str(self.dental_unit.pk),
+                "weekday": str(DoctorSchedule.Weekday.SUNDAY),
+                "start_time": "17:00",
+                "end_time": "20:00",
+                "slot_duration_minutes": "20",
+                "max_walkins": "10",
+                "is_active": "on",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(ok_sched.status_code, 200)
+        self.assertTrue(ok_sched.json()["ok"])
+        sched.refresh_from_db()
+        self.assertEqual(sched.slot_duration_minutes, 20)
+        self.assertEqual(sched.max_walkins, 10)
+        self.assertTrue(AuditLog.objects.filter(action="SCHEDULE_UPDATED").exists())
+
+        eye_sched = DoctorSchedule.objects.filter(billing_unit=self.eye_unit).first()
+        if eye_sched:
+            self.assertEqual(self.client.get(reverse("appointments:schedule_edit", args=[eye_sched.pk])).status_code, 403)
+
+        # FollowUp Edit & Delete Guards
+        fu_unlinked = FollowUpPlan.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            recommended_date=today + timedelta(days=5),
+            purpose="Scaling review",
+        )
+        fu_linked = FollowUpPlan.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            recommended_date=today + timedelta(days=6),
+            purpose="Crown trial",
+            status=FollowUpPlan.Status.BOOKED,
+            linked_appointment=linked_apt,
+        )
+        fu_eye = FollowUpPlan.objects.create(
+            patient=patient,
+            billing_unit=self.eye_unit,
+            doctor=self.ophthalmologist,
+            recommended_date=today + timedelta(days=7),
+            purpose="IOP recheck",
+        )
+
+        self.assertEqual(self.client.get(reverse("appointments:followup_edit", args=[fu_eye.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("appointments:followup_delete", args=[fu_eye.pk])).status_code, 403)
+
+        fu_edit_res = self.client.post(
+            reverse("appointments:followup_edit", args=[fu_unlinked.pk]),
+            {
+                "doctor": str(extra_dentist.pk),
+                "recommended_date": (today + timedelta(days=9)).isoformat(),
+                "purpose": "Deep Scaling Review (Updated)",
+                "notes": "Morning slot preferred",
+                "status": FollowUpPlan.Status.PENDING,
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(fu_edit_res.status_code, 200)
+        fu_unlinked.refresh_from_db()
+        self.assertEqual(fu_unlinked.doctor_id, extra_dentist.pk)
+        self.assertEqual(fu_unlinked.purpose, "Deep Scaling Review (Updated)")
+
+        # Linked followup cannot be deleted
+        self.client.post(reverse("appointments:followup_delete", args=[fu_linked.pk]))
+        self.assertTrue(FollowUpPlan.objects.filter(pk=fu_linked.pk).exists())
+
+        # Unlinked followup deletes cleanly
+        self.client.post(reverse("appointments:followup_delete", args=[fu_unlinked.pk]))
+        self.assertFalse(FollowUpPlan.objects.filter(pk=fu_unlinked.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action="FOLLOWUP_DELETED").exists())
+
+    def test_phase2_unpaid_invoice_edit_and_guards(self):
+        """Unpaid zero-payment invoices support item/doctor/discount editing with cap & unit guards; partial/paid lock out."""
+        from core.models import AuditLog
+
+        patient = Patient.objects.create(full_name="Invoice Edit Patient", phone="7776824564", age_years=44)
+        den_srv_1 = ServiceItem.objects.get(code="DEN-CON-01")
+        den_srv_2 = ServiceItem.objects.get(code="DEN-PRO-01")
+        eye_srv = ServiceItem.objects.get(code="EYE-CON-01")
+
+        den_inv = Invoice.objects.create(
+            billing_unit=self.dental_unit,
+            patient=patient,
+            doctor=self.dentist,
+            created_by=self.cashier,
+        )
+        InvoiceItem.objects.create(
+            invoice=den_inv,
+            service_item=den_srv_1,
+            description=den_srv_1.name,
+            quantity=1,
+            unit_price=Decimal("500.00"),
+            tax_percent=Decimal("0.00"),
+        )
+        den_inv.recalculate_totals()
+
+        eye_inv = Invoice.objects.create(
+            billing_unit=self.eye_unit,
+            patient=patient,
+            doctor=self.ophthalmologist,
+            created_by=self.cashier,
+        )
+
+        # Unit isolation: dental_admin cannot edit Eye invoice
+        self.client.force_login(self.dental_admin)
+        self.assertEqual(self.client.get(reverse("billing:invoice_edit", args=[eye_inv.pk])).status_code, 403)
+
+        self.client.force_login(self.cashier)
+        edit_url = reverse("billing:invoice_edit", args=[den_inv.pk])
+        detail_res = self.client.get(reverse("billing:invoice_detail", args=[den_inv.pk]))
+        self.assertContains(detail_res, edit_url)
+        self.assertEqual(self.client.get(edit_url, HTTP_X_MODAL_FORM="1").status_code, 200)
+
+        # Empty line items -> 422
+        empty_res = self.client.post(
+            edit_url,
+            {
+                "doctor": str(self.dentist.pk),
+                "discount_amount": "0.00",
+                "item_service_id": [""],
+                "item_description": ["   "],
+                "item_quantity": ["1"],
+                "item_price": ["100.00"],
+                "item_tax": ["0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(empty_res.status_code, 422)
+
+        # Cross-unit ServiceItem -> 422
+        cross_res = self.client.post(
+            edit_url,
+            {
+                "doctor": str(self.dentist.pk),
+                "discount_amount": "0.00",
+                "item_service_id": [str(eye_srv.pk)],
+                "item_description": [eye_srv.name],
+                "item_quantity": ["1"],
+                "item_price": ["400.00"],
+                "item_tax": ["0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(cross_res.status_code, 422)
+
+        # Excessive discount > cashier max_discount_percent (10%) -> 422
+        over_disc = self.client.post(
+            edit_url,
+            {
+                "doctor": str(self.dentist.pk),
+                "discount_amount": "500.00",
+                "item_service_id": [str(den_srv_2.pk)],
+                "item_description": [den_srv_2.name],
+                "item_quantity": ["1"],
+                "item_price": ["1000.00"],
+                "item_tax": ["0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(over_disc.status_code, 422)
+
+        # Valid edit replaces lines, applies 10% tax + allowed ₹100 discount, updates net_total & due_amount
+        ok_edit = self.client.post(
+            edit_url,
+            {
+                "doctor": str(self.dentist.pk),
+                "discount_amount": "100.00",
+                "discount_reason": "Senior citizen",
+                "notes": "Updated itemized bill",
+                "item_service_id": [str(den_srv_2.pk), ""],
+                "item_description": ["Ultrasonic Scaling", "Fluoride Gel Application"],
+                "item_quantity": ["2", "1"],
+                "item_price": ["1000.00", "200.00"],
+                "item_tax": ["10.00", "0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(ok_edit.status_code, 200)
+        self.assertTrue(ok_edit.json()["ok"])
+        den_inv.refresh_from_db()
+        # subtotal = 2000 + 200 = 2200, tax = 200, disc = 100 -> net = 2300.00
+        self.assertEqual(den_inv.items.count(), 2)
+        self.assertEqual(den_inv.subtotal, Decimal("2200.00"))
+        self.assertEqual(den_inv.tax_amount, Decimal("200.00"))
+        self.assertEqual(den_inv.net_total, Decimal("2300.00"))
+        self.assertEqual(den_inv.due_amount, Decimal("2300.00"))
+        self.assertTrue(AuditLog.objects.filter(action="INVOICE_UPDATED").exists())
+
+        # Once a payment exists (PARTIAL), invoice is locked against edits
+        PaymentTransaction.objects.create(
+            invoice=den_inv,
+            transaction_type=PaymentTransaction.TransactionType.PAYMENT,
+            payment_mode=PaymentTransaction.PaymentMode.CASH,
+            amount=Decimal("500.00"),
+            received_by=self.cashier,
+        )
+        den_inv.refresh_from_db()
+        self.assertEqual(den_inv.status, Invoice.Status.PARTIAL)
+
+        locked_get = self.client.get(edit_url, HTTP_X_MODAL_FORM="1")
+        self.assertContains(locked_get, "Locked Invoice")
+        locked_post = self.client.post(
+            edit_url,
+            {
+                "doctor": str(self.dentist.pk),
+                "discount_amount": "0.00",
+                "item_service_id": [""],
+                "item_description": ["Hacked Item"],
+                "item_quantity": ["1"],
+                "item_price": ["1.00"],
+                "item_tax": ["0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(locked_post.status_code, 422)
+        den_inv.refresh_from_db()
+        self.assertEqual(den_inv.net_total, Decimal("2300.00"))
+
+    def test_phase2_dental_child_records_crud(self):
+        """Dental tooth entries, treatment sittings (with status rollback), lab orders (delivered lock), and attachments support CRUD."""
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        import tempfile
+        from django.test import override_settings
+        from core.models import AuditLog
+        from dental.models import DentalAttachment
+
+        patient = Patient.objects.create(full_name="Dental CRUD Patient", phone="9373453785", age_years=27)
+        today = timezone.localdate()
+        den_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=today,
+            status=Appointment.Status.IN_CONSULT,
+            created_by=self.reception,
+        )
+        consult = DentalConsultation.objects.create(
+            patient=patient,
+            appointment=den_apt,
+            dentist=self.dentist,
+            chief_complaint="Molar decay",
+        )
+        tooth = ToothChartEntry.objects.create(
+            patient=patient,
+            consultation=consult,
+            tooth_number="46",
+            surface="Distal",
+            condition=ToothChartEntry.Condition.CARIES,
+            notes="Initial caries",
+            updated_by=self.dentist,
+        )
+        plan = DentalTreatmentPlan.objects.create(
+            patient=patient,
+            consultation=consult,
+            procedure_name="Root Canal #46",
+            tooth_numbers="46",
+            estimated_cost=Decimal("4000.00"),
+            total_sittings=2,
+        )
+        s1 = DentalTreatmentSitting.objects.create(
+            treatment_plan=plan,
+            sitting_number=1,
+            sitting_date=today,
+            stage_notes="Access opening & BMP",
+            performed_by=self.dentist,
+            is_completed=True,
+        )
+        s2 = DentalTreatmentSitting.objects.create(
+            treatment_plan=plan,
+            sitting_number=2,
+            sitting_date=today,
+            stage_notes="Obturation complete",
+            performed_by=self.dentist,
+            is_completed=True,
+        )
+        plan.refresh_from_db()
+        self.assertEqual(plan.completed_sittings, 2)
+        self.assertEqual(plan.status, DentalTreatmentPlan.Status.COMPLETED)
+
+        lab_pend = DentalLabOrder.objects.create(
+            patient=patient,
+            consultation=consult,
+            tooth_numbers="46",
+            prosthesis_type="Zirconia Crown",
+            shade="A2",
+            lab_name="Apex Dental Lab",
+            status=DentalLabOrder.Status.PENDING,
+        )
+        lab_deliv = DentalLabOrder.objects.create(
+            patient=patient,
+            consultation=consult,
+            tooth_numbers="36",
+            prosthesis_type="PFM Crown",
+            shade="A3",
+            lab_name="Apex Dental Lab",
+            status=DentalLabOrder.Status.DELIVERED,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                att = DentalAttachment.objects.create(
+                    patient=patient,
+                    consultation=consult,
+                    attachment_type=DentalAttachment.AttachmentType.IOPA_RVG,
+                    title="RVG #46 Pre-Op",
+                    file=SimpleUploadedFile("rvg46.png", b"PNGDATA1234", content_type="image/png"),
+                    uploaded_by=self.dentist,
+                )
+                att_storage = att.file.storage
+                att_path_name = att.file.name
+                self.assertTrue(att_storage.exists(att_path_name))
+
+                # Cross-unit 403 for ophthalmologist
+                self.client.force_login(self.ophthalmologist)
+                for url in [
+                    reverse("dental:tooth_edit", args=[tooth.pk]),
+                    reverse("dental:sitting_edit", args=[s2.pk]),
+                    reverse("dental:lab_order_edit", args=[lab_pend.pk]),
+                    reverse("dental:attachment_edit", args=[att.pk]),
+                ]:
+                    self.assertEqual(self.client.get(url).status_code, 403)
+
+                # Switch to dentist
+                self.client.force_login(self.dentist)
+
+                # Consult & Plan detail modal show edit/delete action links cleanly
+                consult_html = self.client.get(reverse("dental:consult", args=[den_apt.pk]))
+                self.assertContains(consult_html, reverse("dental:tooth_edit", args=[tooth.pk]))
+                self.assertContains(consult_html, reverse("dental:attachment_delete", args=[att.pk]))
+                plan_modal_html = self.client.get(reverse("dental:plan_detail", args=[plan.pk]), HTTP_X_MODAL_FORM="1")
+                self.assertContains(plan_modal_html, reverse("dental:sitting_edit", args=[s2.pk]))
+
+                # Tooth Edit & Delete
+                t_edit = self.client.post(
+                    reverse("dental:tooth_edit", args=[tooth.pk]),
+                    {
+                        "tooth_number": "46",
+                        "surface": "MOD",
+                        "condition": ToothChartEntry.Condition.RCT,
+                        "notes": "Obturation verified",
+                    },
+                    HTTP_X_MODAL_FORM="1",
+                )
+                self.assertEqual(t_edit.status_code, 200)
+                tooth.refresh_from_db()
+                self.assertEqual(tooth.condition, ToothChartEntry.Condition.RCT)
+
+                t_del = self.client.post(reverse("dental:tooth_delete", args=[tooth.pk]), HTTP_X_MODAL_FORM="1")
+                self.assertEqual(t_del.status_code, 200)
+                self.assertFalse(ToothChartEntry.objects.filter(pk=tooth.pk).exists())
+
+                # Sitting Edit (uncheck is_completed -> rolls COMPLETED back to IN_PROGRESS)
+                s_edit = self.client.post(
+                    reverse("dental:sitting_edit", args=[s2.pk]),
+                    {
+                        "sitting_number": "2",
+                        "sitting_date": today.isoformat(),
+                        "stage_notes": "Obturation postponed",
+                    },
+                    HTTP_X_MODAL_FORM="1",
+                )
+                self.assertEqual(s_edit.status_code, 200)
+                plan.refresh_from_db()
+                self.assertEqual(plan.completed_sittings, 1)
+                self.assertEqual(plan.status, DentalTreatmentPlan.Status.IN_PROGRESS)
+
+                # Re-complete s2 then delete s1 -> should recalculate progress cleanly (1 sitting done -> IN_PROGRESS)
+                self.client.post(
+                    reverse("dental:sitting_edit", args=[s2.pk]),
+                    {
+                        "sitting_number": "2",
+                        "sitting_date": today.isoformat(),
+                        "stage_notes": "Obturation complete",
+                        "is_completed": "on",
+                    },
+                    HTTP_X_MODAL_FORM="1",
+                )
+                plan.refresh_from_db()
+                self.assertEqual(plan.status, DentalTreatmentPlan.Status.COMPLETED)
+
+                self.client.post(reverse("dental:sitting_delete", args=[s1.pk]), HTTP_X_MODAL_FORM="1")
+                plan.refresh_from_db()
+                self.assertEqual(plan.completed_sittings, 1)
+                self.assertEqual(plan.status, DentalTreatmentPlan.Status.IN_PROGRESS)
+
+                # Delete last completed sitting s2 -> rolls back to PLANNED (0/2)
+                self.client.post(reverse("dental:sitting_delete", args=[s2.pk]), HTTP_X_MODAL_FORM="1")
+                plan.refresh_from_db()
+                self.assertEqual(plan.completed_sittings, 0)
+                self.assertEqual(plan.status, DentalTreatmentPlan.Status.PLANNED)
+
+                # Lab order edit & delete; DELIVERED order blocked with 422
+                lab_edit = self.client.post(
+                    reverse("dental:lab_order_edit", args=[lab_pend.pk]),
+                    {
+                        "tooth_numbers": "46",
+                        "prosthesis_type": "Monolithic Zirconia Crown",
+                        "shade": "B1",
+                        "lab_name": "Apex Dental Lab",
+                        "status": DentalLabOrder.Status.SENT_TO_LAB,
+                        "notes": "Urgent shade match",
+                    },
+                    HTTP_X_MODAL_FORM="1",
+                )
+                self.assertEqual(lab_edit.status_code, 200)
+                lab_pend.refresh_from_db()
+                self.assertEqual(lab_pend.shade, "B1")
+                self.assertEqual(lab_pend.status, DentalLabOrder.Status.SENT_TO_LAB)
+
+                self.assertEqual(
+                    self.client.post(reverse("dental:lab_order_delete", args=[lab_deliv.pk]), HTTP_X_MODAL_FORM="1").status_code,
+                    422,
+                )
+                self.assertTrue(DentalLabOrder.objects.filter(pk=lab_deliv.pk).exists())
+                self.client.post(reverse("dental:lab_order_delete", args=[lab_pend.pk]), HTTP_X_MODAL_FORM="1")
+                self.assertFalse(DentalLabOrder.objects.filter(pk=lab_pend.pk).exists())
+
+                # Attachment edit & delete (with post-commit storage removal)
+                att_edit = self.client.post(
+                    reverse("dental:attachment_edit", args=[att.pk]),
+                    {
+                        "attachment_type": DentalAttachment.AttachmentType.OPG,
+                        "title": "OPG Corrected Title",
+                        "notes": "Post-RCT verification",
+                    },
+                    HTTP_X_MODAL_FORM="1",
+                )
+                self.assertEqual(att_edit.status_code, 200)
+                att.refresh_from_db()
+                self.assertEqual(att.title, "OPG Corrected Title")
+
+                with self.captureOnCommitCallbacks(execute=True):
+                    att_del = self.client.post(reverse("dental:attachment_delete", args=[att.pk]), HTTP_X_MODAL_FORM="1")
+                self.assertEqual(att_del.status_code, 200)
+                self.assertFalse(DentalAttachment.objects.filter(pk=att.pk).exists())
+                self.assertFalse(att_storage.exists(att_path_name))
+                self.assertTrue(AuditLog.objects.filter(action="DENTAL_ATTACHMENT_DELETED").exists())
+
+    def test_phase2_ophthalmology_diagnostic_and_surgery_crud(self):
+        """Eye diagnostic reports (with file replace/cleanup) and surgeries (PLANNED/CANCELLED delete, COMPLETED/SCHEDULED block) enforce guards."""
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        import tempfile
+        from django.test import override_settings
+        from core.models import AuditLog
+
+        patient = Patient.objects.create(full_name="Eye CRUD Patient", phone="7776824564", age_years=61)
+        today = timezone.localdate()
+        eye_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.eye_unit,
+            doctor=self.ophthalmologist,
+            appointment_date=today,
+            status=Appointment.Status.IN_CONSULT,
+            created_by=self.reception,
+        )
+        exam = EyeClinicalExam.objects.create(
+            patient=patient,
+            appointment=eye_apt,
+            ophthalmologist=self.ophthalmologist,
+            chief_complaint="Blurred distance vision OD",
+            diagnosis="Immature Senile Cataract OD",
+        )
+        eye_srv = ServiceItem.objects.get(code="EYE-SUR-01")
+
+        sr_planned = EyeSurgeryRecord.objects.create(
+            patient=patient,
+            eye_exam=exam,
+            surgeon=self.ophthalmologist,
+            service_item=eye_srv,
+            procedure_type=EyeSurgeryRecord.ProcedureType.PHACO,
+            procedure_name="Phaco + IOL OD",
+            eye_side=EyeDiagnosticReport.EyeSide.OD,
+            status=EyeSurgeryRecord.Status.PLANNED,
+        )
+        sr_scheduled = EyeSurgeryRecord.objects.create(
+            patient=patient,
+            eye_exam=exam,
+            surgeon=self.ophthalmologist,
+            procedure_type=EyeSurgeryRecord.ProcedureType.SICS,
+            procedure_name="SICS + PCIOL OS",
+            eye_side=EyeDiagnosticReport.EyeSide.OS,
+            scheduled_date=today + timedelta(days=5),
+            status=EyeSurgeryRecord.Status.SCHEDULED,
+        )
+        sr_completed = EyeSurgeryRecord.objects.create(
+            patient=patient,
+            eye_exam=exam,
+            surgeon=self.ophthalmologist,
+            procedure_type=EyeSurgeryRecord.ProcedureType.YAG,
+            procedure_name="YAG Capsulotomy",
+            eye_side=EyeDiagnosticReport.EyeSide.OD,
+            surgery_date=today - timedelta(days=10),
+            status=EyeSurgeryRecord.Status.COMPLETED,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                diag = EyeDiagnosticReport.objects.create(
+                    patient=patient,
+                    eye_exam=exam,
+                    test_type=EyeDiagnosticReport.TestType.BIOMETRY,
+                    eye_side=EyeDiagnosticReport.EyeSide.OD,
+                    k1="43.50 D",
+                    k2="44.25 D",
+                    axial_length="23.40 mm",
+                    iol_power="+21.5 D",
+                    file=SimpleUploadedFile("biometry_v1.png", b"OLDBIOM1", content_type="image/png"),
+                    uploaded_by=self.ophthalmologist,
+                )
+                storage = diag.file.storage
+                old_file_name = diag.file.name
+
+                # Cross-unit 403 for dentist
+                self.client.force_login(self.dentist)
+                self.assertEqual(self.client.get(reverse("ophthalmology:diagnostic_edit", args=[diag.pk])).status_code, 403)
+                self.assertEqual(self.client.post(reverse("ophthalmology:surgery_delete", args=[sr_planned.pk])).status_code, 403)
+
+                # Switch to ophthalmologist
+                self.client.force_login(self.ophthalmologist)
+                exam_html = self.client.get(reverse("ophthalmology:exam", args=[eye_apt.pk]))
+                self.assertContains(exam_html, reverse("ophthalmology:diagnostic_edit", args=[diag.pk]))
+                self.assertContains(exam_html, reverse("ophthalmology:surgery_edit", args=[sr_planned.pk]))
+                surg_html = self.client.get(reverse("ophthalmology:surgeries"))
+                self.assertContains(surg_html, reverse("ophthalmology:surgery_edit", args=[sr_planned.pk]))
+
+                # Diagnostic edit + replacement file deletes old file on commit
+                with self.captureOnCommitCallbacks(execute=True):
+                    d_edit = self.client.post(
+                        reverse("ophthalmology:diagnostic_edit", args=[diag.pk]),
+                        {
+                            "test_type": EyeDiagnosticReport.TestType.OCT,
+                            "eye_side": EyeDiagnosticReport.EyeSide.OD,
+                            "k1": "43.75 D",
+                            "k2": "44.50 D",
+                            "axial_length": "23.45 mm",
+                            "iol_power": "+22.0 D",
+                            "summary": "Updated optical biometry",
+                            "file": SimpleUploadedFile("biometry_v2.png", b"NEWBIOM2", content_type="image/png"),
+                        },
+                        HTTP_X_MODAL_FORM="1",
+                    )
+                self.assertEqual(d_edit.status_code, 200)
+                diag.refresh_from_db()
+                self.assertEqual(diag.iol_power, "+22.0 D")
+                self.assertEqual(diag.test_type, EyeDiagnosticReport.TestType.OCT)
+                self.assertFalse(storage.exists(old_file_name))
+                new_file_name = diag.file.name
+                self.assertTrue(storage.exists(new_file_name))
+
+                # Diagnostic delete removes DB row + physical file
+                with self.captureOnCommitCallbacks(execute=True):
+                    d_del = self.client.post(reverse("ophthalmology:diagnostic_delete", args=[diag.pk]), HTTP_X_MODAL_FORM="1")
+                self.assertEqual(d_del.status_code, 200)
+                self.assertFalse(EyeDiagnosticReport.objects.filter(pk=diag.pk).exists())
+                self.assertFalse(storage.exists(new_file_name))
+
+                # Surgery edit marks COMPLETED and auto-populates surgery_date when blank
+                s_edit = self.client.post(
+                    reverse("ophthalmology:surgery_edit", args=[sr_planned.pk]),
+                    {
+                        "service_item": str(eye_srv.pk),
+                        "procedure_type": EyeSurgeryRecord.ProcedureType.PHACO,
+                        "procedure_name": "Phaco + Foldable AcrySof",
+                        "eye_side": EyeDiagnosticReport.EyeSide.OD,
+                        "surgeon": str(self.ophthalmologist.pk),
+                        "iol_brand_model": "Alcon SN60WF",
+                        "iol_power": "+22.0 D",
+                        "iol_batch_no": "BATCH-901",
+                        "pre_op_fitness_cleared": "on",
+                        "consent_signed": "on",
+                        "surgery_notes": "Uneventful phaco",
+                        "status": EyeSurgeryRecord.Status.COMPLETED,
+                    },
+                    HTTP_X_MODAL_FORM="1",
+                )
+                self.assertEqual(s_edit.status_code, 200)
+                sr_planned.refresh_from_db()
+                self.assertEqual(sr_planned.status, EyeSurgeryRecord.Status.COMPLETED)
+                self.assertEqual(sr_planned.surgery_date, today)
+                self.assertTrue(AuditLog.objects.filter(action="EYE_SURGERY_UPDATED").exists())
+
+                # SCHEDULED and COMPLETED surgeries cannot be deleted (422)
+                self.assertEqual(
+                    self.client.post(reverse("ophthalmology:surgery_delete", args=[sr_scheduled.pk]), HTTP_X_MODAL_FORM="1").status_code,
+                    422,
+                )
+                self.assertEqual(
+                    self.client.post(reverse("ophthalmology:surgery_delete", args=[sr_completed.pk]), HTTP_X_MODAL_FORM="1").status_code,
+                    422,
+                )
+
+                # Cancelling sr_scheduled via Edit allows safe delete
+                self.client.post(
+                    reverse("ophthalmology:surgery_edit", args=[sr_scheduled.pk]),
+                    {
+                        "procedure_type": EyeSurgeryRecord.ProcedureType.SICS,
+                        "procedure_name": "SICS + PCIOL OS",
+                        "eye_side": EyeDiagnosticReport.EyeSide.OS,
+                        "surgeon": str(self.ophthalmologist.pk),
+                        "status": EyeSurgeryRecord.Status.CANCELLED,
+                    },
+                    HTTP_X_MODAL_FORM="1",
+                )
+                s_del = self.client.post(reverse("ophthalmology:surgery_delete", args=[sr_scheduled.pk]), HTTP_X_MODAL_FORM="1")
+                self.assertEqual(s_del.status_code, 200)
+                self.assertFalse(EyeSurgeryRecord.objects.filter(pk=sr_scheduled.pk).exists())
+                self.assertTrue(AuditLog.objects.filter(action="EYE_SURGERY_DELETED").exists())
+
+    def test_phase2_patients_allergies_med_rx_and_referrals_crud(self):
+        """Empty Patient safe delete, Allergy CRUD with history logs, Medicine Rx CRUD (PENDING-only), and Referral CRUD (PENDING/unbooked-only)."""
+        from core.models import AuditLog
+        from notifications.models import NotificationLog
+        from prescriptions.models import MedicinePrescriptionItem
+
+        self.client.force_login(self.developer)
+
+        # 1. Patient Delete: empty UHID (even with blank PatientMedicalProfile + NotificationLog) deletes cleanly
+        empty_pat = Patient.objects.create(full_name="Duplicate Empty Patient", phone="7776824564", age_years=25)
+        NotificationLog.objects.create(
+            patient=empty_pat,
+            recipient_name=empty_pat.full_name,
+            recipient_mobile="7776824564",
+            message_type="PATIENT_REGISTER",
+            message_text="Welcome",
+            status="SIMULATED",
+        )
+        del_empty_url = reverse("patients:patient_delete", args=[empty_pat.pk])
+        self.assertContains(self.client.get(del_empty_url, HTTP_X_MODAL_FORM="1"), "Confirm Delete Patient UHID")
+        empty_del_res = self.client.post(del_empty_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(empty_del_res.status_code, 200)
+        self.assertFalse(Patient.objects.filter(pk=empty_pat.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action="PATIENT_DELETED").exists())
+
+        # Patient with Allergy / Clinical / Billing link cannot be deleted (422)
+        active_pat = Patient.objects.create(full_name="Clinical Guard Patient", phone="9373453785", age_years=48)
+        allergy = PatientAllergy.objects.create(
+            patient=active_pat,
+            allergen_name="Sulfa Drugs",
+            category=PatientAllergy.Category.DRUG,
+            severity=PatientAllergy.Severity.MODERATE,
+            reaction_notes="Hives",
+            recorded_by=self.dentist,
+        )
+        blocked_pat_res = self.client.post(
+            reverse("patients:patient_delete", args=[active_pat.pk]),
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(blocked_pat_res.status_code, 422)
+        self.assertTrue(Patient.objects.filter(pk=active_pat.pk).exists())
+
+        # 2. Allergy Edit & Delete + PatientMedicalHistoryLog audit trail
+        self.client.force_login(self.dentist)
+        al_edit_url = reverse("patients:allergy_edit", args=[active_pat.pk, allergy.pk])
+        al_del_url = reverse("patients:allergy_delete", args=[active_pat.pk, allergy.pk])
+        p360 = self.client.get(reverse("patients:patient_detail", args=[active_pat.pk]))
+        self.assertContains(p360, al_edit_url)
+        self.assertContains(p360, al_del_url)
+
+        al_edit_res = self.client.post(
+            al_edit_url,
+            {
+                "allergen_name": "Sulfamethoxazole",
+                "category": PatientAllergy.Category.DRUG,
+                "severity": PatientAllergy.Severity.ANAPHYLAXIS,
+                "reaction_notes": "Anaphylaxis risk",
+                "is_active": "on",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(al_edit_res.status_code, 200)
+        allergy.refresh_from_db()
+        self.assertEqual(allergy.allergen_name, "Sulfamethoxazole")
+        self.assertEqual(allergy.severity, PatientAllergy.Severity.ANAPHYLAXIS)
+        self.assertTrue(PatientMedicalHistoryLog.objects.filter(patient=active_pat, section="ALLERGY_UPDATED").exists())
+
+        al_del_res = self.client.post(al_del_url, HTTP_X_MODAL_FORM="1")
+        self.assertEqual(al_del_res.status_code, 200)
+        self.assertFalse(PatientAllergy.objects.filter(pk=allergy.pk).exists())
+        self.assertTrue(PatientMedicalHistoryLog.objects.filter(patient=active_pat, section="ALLERGY_DELETED").exists())
+
+        # 3. Medicine Prescription Edit & Delete (PENDING only + unit isolation)
+        den_rx = MedicinePrescription.objects.create(
+            patient=active_pat,
+            source_unit=self.dental_unit,
+            prescribed_by=self.dentist,
+            notes="Original note",
+        )
+        MedicinePrescriptionItem.objects.create(
+            prescription=den_rx,
+            medicine_name="Amoxicillin",
+            dosage="500 mg",
+            frequency="1-0-1",
+            duration="5 Days",
+        )
+        disp_rx = MedicinePrescription.objects.create(
+            patient=active_pat,
+            source_unit=self.dental_unit,
+            prescribed_by=self.dentist,
+            dispense_status=MedicinePrescription.DispenseStatus.DISPENSED,
+            dispensed_by=self.medical,
+            dispensed_at=timezone.now(),
+        )
+        MedicinePrescriptionItem.objects.create(
+            prescription=disp_rx,
+            medicine_name="Ibuprofen",
+            dosage="400 mg",
+            frequency="SOS",
+            duration="3 Days",
+        )
+
+        # Ophthalmologist (Eye unit, no sharing.medical_rx) cannot edit/delete Dental Rx -> 403
+        self.client.force_login(self.ophthalmologist)
+        self.assertEqual(self.client.get(reverse("prescriptions:med_rx_edit", args=[den_rx.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("prescriptions:med_rx_delete", args=[den_rx.pk])).status_code, 403)
+
+        self.client.force_login(self.dentist)
+        rx_edit_url = reverse("prescriptions:med_rx_edit", args=[den_rx.pk])
+        # Empty med_name rejected with 422
+        bad_rx = self.client.post(
+            rx_edit_url,
+            {"rx_notes": "Empty test", "med_name": [""], "med_dosage": [""], "med_site": [""], "med_frequency": [""], "med_duration": [""], "med_instructions": [""]},
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(bad_rx.status_code, 422)
+
+        ok_rx = self.client.post(
+            rx_edit_url,
+            {
+                "rx_notes": "Take warm saline rinses",
+                "med_name": ["Augmentin Duo", "Ketorol-DT"],
+                "med_dosage": ["625 mg", "10 mg"],
+                "med_site": ["Oral / Dental", "Oral / Dental"],
+                "med_frequency": ["1-0-1", "1-0-1"],
+                "med_duration": ["5 Days", "3 Days"],
+                "med_instructions": ["After meal", "SOS pain"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(ok_rx.status_code, 200)
+        den_rx.refresh_from_db()
+        self.assertEqual(den_rx.notes, "Take warm saline rinses")
+        self.assertEqual(den_rx.items.count(), 2)
+        self.assertTrue(den_rx.items.filter(medicine_name="Augmentin Duo").exists())
+
+        # Dispensed Rx cannot be edited or deleted (422)
+        self.assertEqual(
+            self.client.post(
+                reverse("prescriptions:med_rx_edit", args=[disp_rx.pk]),
+                {"rx_notes": "Tamper", "med_name": ["Paracetamol"], "med_dosage": ["500 mg"], "med_site": ["Oral"], "med_frequency": ["SOS"], "med_duration": ["2 Days"], "med_instructions": [""]},
+                HTTP_X_MODAL_FORM="1",
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(reverse("prescriptions:med_rx_delete", args=[disp_rx.pk]), HTTP_X_MODAL_FORM="1").status_code,
+            422,
+        )
+
+        # Pending Rx deletes cleanly
+        self.assertEqual(
+            self.client.post(reverse("prescriptions:med_rx_delete", args=[den_rx.pk]), HTTP_X_MODAL_FORM="1").status_code,
+            200,
+        )
+        self.assertFalse(MedicinePrescription.objects.filter(pk=den_rx.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action="MEDICINE_RX_DELETED").exists())
+
+        # 4. Cross-Referral Edit & Delete (PENDING unbooked only)
+        ref_pending = CrossReferral.objects.create(
+            patient=active_pat,
+            from_unit=self.dental_unit,
+            to_unit=self.eye_unit,
+            referred_by=self.dentist,
+            priority=CrossReferral.Priority.ROUTINE,
+            reason="Initial blurred vision note",
+        )
+        booked_apt = Appointment.objects.create(
+            patient=active_pat,
+            billing_unit=self.eye_unit,
+            doctor=self.ophthalmologist,
+            appointment_date=timezone.localdate(),
+            status=Appointment.Status.BOOKED,
+            created_by=self.reception,
+        )
+        ref_booked = CrossReferral.objects.create(
+            patient=active_pat,
+            from_unit=self.dental_unit,
+            to_unit=self.eye_unit,
+            referred_by=self.dentist,
+            status=CrossReferral.Status.BOOKED,
+            booked_appointment=booked_apt,
+            reason="Booked eval",
+        )
+
+        # Medical staff (non-Dental, non-Eye) cannot touch Dental->Eye referrals -> 403
+        self.client.force_login(self.medical)
+        self.assertEqual(self.client.get(reverse("prescriptions:referral_edit", args=[ref_pending.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("prescriptions:referral_delete", args=[ref_pending.pk])).status_code, 403)
+
+        self.client.force_login(self.dentist)
+        ref_edit_res = self.client.post(
+            reverse("prescriptions:referral_edit", args=[ref_pending.pk]),
+            {
+                "to_unit": str(self.eye_unit.pk),
+                "priority": CrossReferral.Priority.URGENT,
+                "reason": "Sudden diplopia rule-out",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(ref_edit_res.status_code, 200)
+        ref_pending.refresh_from_db()
+        self.assertEqual(ref_pending.priority, CrossReferral.Priority.URGENT)
+        self.assertEqual(ref_pending.reason, "Sudden diplopia rule-out")
+
+        # Booked referral blocked (422) from edit & delete
+        self.assertEqual(
+            self.client.post(
+                reverse("prescriptions:referral_edit", args=[ref_booked.pk]),
+                {"to_unit": str(self.eye_unit.pk), "priority": CrossReferral.Priority.ROUTINE, "reason": "Tamper"},
+                HTTP_X_MODAL_FORM="1",
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(reverse("prescriptions:referral_delete", args=[ref_booked.pk]), HTTP_X_MODAL_FORM="1").status_code,
+            422,
+        )
+
+        # Pending unbooked referral deletes cleanly
+        self.assertEqual(
+            self.client.post(reverse("prescriptions:referral_delete", args=[ref_pending.pk]), HTTP_X_MODAL_FORM="1").status_code,
+            200,
+        )
+        self.assertFalse(CrossReferral.objects.filter(pk=ref_pending.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action="CROSS_REFERRAL_DELETED").exists())
+
+    def test_opd_customizable_charges_invoice_autoload_and_doctor_bill_adjustments(self):
+        """OPD fees work without CONSULTATION catalog items, prefill/autoload into invoices, and doctors can adjust bills."""
+        import tempfile
+        from django.test import override_settings
+
+        # 1. Remove CONSULTATION catalog items to simulate a fresh manual clinic setup with zero consultation tariffs
+        ServiceItem.objects.filter(category=ServiceItem.Category.CONSULTATION).delete()
+
+        # Walk-In with custom OPD charge (₹350) works even without CONSULTATION ServiceItem
+        self.client.force_login(self.reception)
+        walkin_get = self.client.get(reverse("appointments:quick_walkin"), HTTP_X_MODAL_FORM="1")
+        self.assertContains(walkin_get, "opdFeeDefaultsData")
+        self.assertContains(walkin_get, "Also Create OPD Invoice Right Away")
+
+        w1_res = self.client.post(
+            reverse("appointments:quick_walkin"),
+            {
+                "full_name": "Kavita Deshmukh",
+                "phone": "7776824564",
+                "gender": "F",
+                "age_years": "34",
+                "billing_unit": str(self.dental_unit.pk),
+                "doctor": str(self.dentist.pk),
+                "push_consult_fee": "on",
+                "consult_fee": "350.00",
+                "consult_description": "Custom Dental OPD Review",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(w1_res.status_code, 200)
+        p1 = Patient.objects.get(full_name="Kavita Deshmukh")
+        apt1 = Appointment.objects.get(patient=p1)
+        opd_ord = BillableOrder.objects.get(appointment=apt1)
+        self.assertIsNone(opd_ord.service_item)
+        self.assertEqual(opd_ord.unit_price, Decimal("350.00"))
+        self.assertEqual(opd_ord.description, "Custom Dental OPD Review")
+
+        # 2. Walk-In with "Also Create OPD Invoice Right Away" creates invoice directly & opens invoice_detail
+        w2_res = self.client.post(
+            reverse("appointments:quick_walkin"),
+            {
+                "existing_patient": str(p1.pk),
+                "billing_unit": str(self.eye_unit.pk),
+                "doctor": str(self.ophthalmologist.pk),
+                "push_consult_fee": "on",
+                "create_consult_invoice": "1",
+                "consult_fee": "450.00",
+                "consult_description": "Custom Eye OPD Visit",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(w2_res.status_code, 200)
+        eye_inv = Invoice.objects.get(patient=p1, billing_unit=self.eye_unit)
+        self.assertEqual(eye_inv.net_total, Decimal("450.00"))
+        self.assertIn(f"/billing/{eye_inv.pk}/", w2_res.json()["redirect"])
+        self.assertEqual(
+            BillableOrder.objects.get(appointment__patient=p1, billing_unit=self.eye_unit).status,
+            BillableOrder.Status.BILLED,
+        )
+
+        # 3. Dental EMR shows Visit Billing card & Doctor can price custom treatment without catalog service
+        doc_no_inv_perm = User.objects.create_user(
+            username="karan_emr_doc",
+            password="DocPassword@123",
+            first_name="Dr. Karan",
+            last_name="Joshi",
+            override_role_features=True,
+            granted_features=[
+                "patients.view",
+                "appointments.view",
+                "appointments.is_doctor",
+                "dental.queue",
+                "dental.clinical",
+                "billing.orders",
+                "billing.invoices",
+            ],
+            consultation_fee=Decimal("0.00"),
+            max_discount_percent=Decimal("0.00"),
+        )
+        doc_no_inv_perm.assigned_units.add(self.dental_unit)
+
+        self.client.force_login(doc_no_inv_perm)
+        consult_res = self.client.get(reverse("dental:consult", args=[apt1.pk]))
+        self.assertEqual(consult_res.status_code, 200)
+        self.assertContains(consult_res, "Custom Dental OPD Review")
+        self.assertContains(consult_res, "Add / Customize Visit Charges")
+
+        # Treatment plan WITHOUT catalog service_item still pushes custom estimated_cost when checked
+        plan_res = self.client.post(
+            reverse("dental:consult", args=[apt1.pk]),
+            {
+                "action": "add_plan",
+                "procedure_name": "Custom Gum Curettage",
+                "tooth_numbers": "16, 17",
+                "estimated_cost": "750.00",
+                "total_sittings": "1",
+                "push_to_billing": "on",
+            },
+        )
+        self.assertEqual(plan_res.status_code, 302)
+        plan_ord = BillableOrder.objects.get(patient=p1, description__startswith="Custom Gum Curettage")
+        self.assertEqual(plan_ord.unit_price, Decimal("750.00"))
+
+        # 4. Opening + New Invoice with ?patient= or ?apt= auto-loads pending OPD & plan charges + API returns them
+        api_res = self.client.get(
+            reverse("billing:pending_orders_json") + f"?patient={p1.pk}&unit={self.dental_unit.pk}"
+        )
+        self.assertEqual(api_res.status_code, 200)
+        self.assertEqual(len(api_res.json()["orders"]), 2)
+
+        inv_modal_get = self.client.get(
+            reverse("billing:invoice_create") + f"?apt={apt1.pk}&patient={p1.pk}&unit={self.dental_unit.pk}",
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(inv_modal_get.status_code, 200)
+        self.assertContains(inv_modal_get, "Auto-loaded")
+        self.assertContains(inv_modal_get, "Custom Dental OPD Review")
+        self.assertContains(inv_modal_get, "Custom Gum Curettage")
+        self.assertContains(inv_modal_get, "Send to Billing Counter")
+
+        # Doctor adjusts OPD charge (350 -> 500) & adds emergency dressing via Send to Billing Counter (no duplicate!)
+        send_upd = self.client.post(
+            reverse("billing:invoice_create"),
+            {
+                "billing_unit": str(self.dental_unit.pk),
+                "patient": str(p1.pk),
+                "appointment": str(apt1.pk),
+                "submit_action": "send_to_billing",
+                "row_order_id": [str(opd_ord.pk), str(plan_ord.pk), ""],
+                "item_service_id": ["", "", ""],
+                "item_description": ["Custom Dental OPD Review (Revised)", "Custom Gum Curettage", "Emergency Dressing"],
+                "item_quantity": ["1", "1", "1"],
+                "item_price": ["500.00", "750.00", "200.00"],
+                "item_tax": ["0.00", "0.00", "0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(send_upd.status_code, 200)
+        opd_ord.refresh_from_db()
+        self.assertEqual(opd_ord.unit_price, Decimal("500.00"))
+        self.assertEqual(
+            BillableOrder.objects.filter(patient=p1, billing_unit=self.dental_unit, status=BillableOrder.Status.PENDING).count(),
+            3,
+        )
+
+        # 5. Eye Exam allows custom fee on Diagnostics & Surgeries without catalog tariff lookup
+        eye_apt = Appointment.objects.get(patient=p1, billing_unit=self.eye_unit)
+        self.client.force_login(self.ophthalmologist)
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                diag_res = self.client.post(
+                    reverse("ophthalmology:exam", args=[eye_apt.pk]),
+                    {
+                        "action": "add_diagnostic",
+                        "test_type": "OCT",
+                        "eye_side": "OU",
+                        "summary": "Custom fee OCT",
+                        "billing_fee": "950.00",
+                        "push_to_billing": "on",
+                    },
+                )
+                self.assertEqual(diag_res.status_code, 302)
+                surg_res = self.client.post(
+                    reverse("ophthalmology:exam", args=[eye_apt.pk]),
+                    {
+                        "action": "add_surgery",
+                        "procedure_type": "PHACO",
+                        "procedure_name": "Custom Micro-Phaco Package",
+                        "eye_side": "OD",
+                        "status": EyeSurgeryRecord.Status.PLANNED,
+                        "billing_fee": "12500.00",
+                        "push_to_billing": "on",
+                    },
+                )
+                self.assertEqual(surg_res.status_code, 302)
+        self.assertEqual(
+            BillableOrder.objects.get(appointment=eye_apt, description__startswith="OCT Scan").unit_price,
+            Decimal("950.00"),
+        )
+        self.assertEqual(
+            BillableOrder.objects.get(appointment=eye_apt, description__startswith="Custom Micro-Phaco").unit_price,
+            Decimal("12500.00"),
+        )
+
+        # 6. Paid invoice: Cashier stays locked (422), while Consulting Doctor can INCREASE or DECREASE bill cleanly
+        self.client.force_login(self.reception)
+        paid_inv_res = self.client.post(
+            reverse("billing:invoice_create"),
+            {
+                "billing_unit": str(self.dental_unit.pk),
+                "patient": str(p1.pk),
+                "appointment": str(apt1.pk),
+                "submit_action": "create_invoice",
+                "row_order_id": [str(opd_ord.pk)],
+                "item_service_id": [""],
+                "item_description": ["Dental OPD Fee"],
+                "item_quantity": ["1"],
+                "item_price": ["500.00"],
+                "item_tax": ["0.00"],
+                "initial_payment_type": "PAYMENT",
+                "initial_payment_mode": "CASH",
+                "initial_payment_amount": "500.00",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(paid_inv_res.status_code, 200)
+        den_paid_inv = Invoice.objects.get(patient=p1, billing_unit=self.dental_unit)
+        self.assertEqual(den_paid_inv.status, Invoice.Status.PAID)
+        # Unchecked pending orders (plan_ord & Emergency Dressing) stayed PENDING
+        plan_ord.refresh_from_db()
+        self.assertEqual(plan_ord.status, BillableOrder.Status.PENDING)
+
+        # Cashier still blocked from editing PAID invoice
+        self.client.force_login(self.cashier)
+        self.assertEqual(
+            self.client.post(
+                reverse("billing:invoice_edit", args=[den_paid_inv.pk]),
+                {
+                    "doctor": str(doc_no_inv_perm.pk),
+                    "discount_amount": "0.00",
+                    "item_service_id": [""],
+                    "item_description": ["Cashier Edit"],
+                    "item_quantity": ["1"],
+                    "item_price": ["600.00"],
+                    "item_tax": ["0.00"],
+                },
+                HTTP_X_MODAL_FORM="1",
+            ).status_code,
+            422,
+        )
+
+        # Consulting Doctor (even without billing.create_invoice!) can INCREASE paid invoice -> reopens Due Balance
+        self.client.force_login(doc_no_inv_perm)
+        inc_res = self.client.post(
+            reverse("billing:invoice_edit", args=[den_paid_inv.pk]),
+            {
+                "doctor": str(doc_no_inv_perm.pk),
+                "discount_amount": "0.00",
+                "item_service_id": ["", ""],
+                "item_description": ["Dental OPD Fee", "Doctor Added Scaler Charge"],
+                "item_quantity": ["1", "1"],
+                "item_price": ["500.00", "400.00"],
+                "item_tax": ["0.00", "0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(inc_res.status_code, 200)
+        den_paid_inv.refresh_from_db()
+        self.assertEqual(den_paid_inv.net_total, Decimal("900.00"))
+        self.assertEqual(den_paid_inv.paid_amount, Decimal("500.00"))
+        self.assertEqual(den_paid_inv.due_amount, Decimal("400.00"))
+        self.assertEqual(den_paid_inv.status, Invoice.Status.PARTIAL)
+
+        # Doctor DECREASES bill below paid amount (500 -> 300) -> calculates overpaid_amount (₹200 Refund Credit Due)
+        dec_res = self.client.post(
+            reverse("billing:invoice_edit", args=[den_paid_inv.pk]),
+            {
+                "doctor": str(doc_no_inv_perm.pk),
+                "discount_amount": "0.00",
+                "item_service_id": [""],
+                "item_description": ["Reduced OPD Consultation"],
+                "item_quantity": ["1"],
+                "item_price": ["300.00"],
+                "item_tax": ["0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(dec_res.status_code, 200)
+        den_paid_inv.refresh_from_db()
+        self.assertEqual(den_paid_inv.net_total, Decimal("300.00"))
+        self.assertEqual(den_paid_inv.due_amount, Decimal("0.00"))
+        self.assertEqual(den_paid_inv.overpaid_amount, Decimal("200.00"))
+        inv_detail = self.client.get(reverse("billing:invoice_detail", args=[den_paid_inv.pk]))
+        self.assertContains(inv_detail, "Excess Paid / Refund Credit Due: ₹200.00")
+
+        # Inline Doctor preset pre-checks billing features & 100% discount capacity
+        self.client.force_login(self.developer)
+        doc_preset_get = self.client.get(
+            f"{reverse('accounts:staff_create')}?inline=1&doctor=1&unit={self.dental_unit.pk}",
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertContains(doc_preset_get, "100.00")
+        self.assertRegex(
+            doc_preset_get.content.decode("utf-8"),
+            r'value="billing\.create_invoice"\s+checked',
+        )
+
+    def test_extra_treatment_operation_multi_invoice_and_cancel_release(self):
+        """Patients can have multiple separate extra-treatment/operation invoices, advances, pull-pending edits, and cancel order release."""
+        patient = Patient.objects.create(full_name="Suresh Extra Op", phone="9373453785", age_years=45)
+        den_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=date.today(),
+            status=Appointment.Status.IN_CONSULT,
+        )
+        den_consult = DentalConsultation.objects.create(
+            appointment=den_apt,
+            patient=patient,
+            dentist=self.dentist,
+            diagnosis="Pulpitis #36",
+        )
+        plan = DentalTreatmentPlan.objects.create(
+            patient=patient,
+            consultation=den_consult,
+            procedure_name="Zirconia Crown Package",
+            tooth_numbers="36",
+            estimated_cost=Decimal("6500.00"),
+            total_sittings=2,
+        )
+        other_pending = BillableOrder.objects.create(
+            patient=patient,
+            appointment=den_apt,
+            billing_unit=self.dental_unit,
+            description="Unrelated X-Ray RVG",
+            quantity=1,
+            unit_price=Decimal("300.00"),
+            ordered_by=self.dentist,
+        )
+
+        # 1. Invoice #1: Initial OPD consultation paid in full
+        self.client.force_login(self.reception)
+        inv1_res = self.client.post(
+            reverse("billing:invoice_create"),
+            {
+                "billing_unit": str(self.dental_unit.pk),
+                "patient": str(patient.pk),
+                "appointment": str(den_apt.pk),
+                "doctor": str(self.dentist.pk),
+                "notes": "OPD First Visit",
+                "submit_action": "create_invoice",
+                "item_service_id": [""],
+                "item_description": ["Dental OPD Consultation"],
+                "item_quantity": ["1"],
+                "item_price": ["200.00"],
+                "item_tax": ["0.00"],
+                "initial_payment_type": "PAYMENT",
+                "initial_payment_mode": "CASH",
+                "initial_payment_amount": "200.00",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(inv1_res.status_code, 200)
+        inv1 = Invoice.objects.get(patient=patient, billing_unit=self.dental_unit)
+        self.assertEqual(inv1.status, Invoice.Status.PAID)
+
+        # Invoice detail exposes + Extra Treatment / New Invoice + notes; print exposes notes
+        inv1_detail = self.client.get(reverse("billing:invoice_detail", args=[inv1.pk]))
+        self.assertContains(inv1_detail, "+ Extra Treatment / New Invoice")
+        self.assertContains(inv1_detail, "OPD First Visit")
+        self.assertContains(self.client.get(reverse("billing:invoice_print", args=[inv1.pk])), "OPD First Visit")
+
+        # 2. Opening New Invoice with ?plan=<pk> warns about Invoice #1, pre-fills plan item cleanly, & keeps other pending isolated
+        plan_get = self.client.get(
+            f"{reverse('billing:invoice_create')}?plan={plan.pk}",
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(plan_get.status_code, 200)
+        self.assertContains(plan_get, inv1.invoice_number)
+        self.assertContains(plan_get, "Zirconia Crown Package (Teeth: 36)")
+        self.assertContains(plan_get, "6500.00")
+        self.assertContains(plan_get, "Include Other Pending (1)")
+
+        # Pending orders API returns recent_invoices & recent_appointments too
+        api_snap = self.client.get(
+            f"{reverse('billing:pending_orders_json')}?patient={patient.pk}&unit={self.dental_unit.pk}"
+        ).json()
+        self.assertEqual(len(api_snap["recent_invoices"]), 1)
+        self.assertEqual(api_snap["recent_invoices"][0]["invoice_number"], inv1.invoice_number)
+        self.assertTrue(any(a["id"] == str(den_apt.pk) for a in api_snap["recent_appointments"]))
+
+        # 3. Create 2nd Separate Invoice (Advance installment ₹3000 on ₹6500 Extra Treatment Plan)
+        inv2_res = self.client.post(
+            reverse("billing:invoice_create"),
+            {
+                "billing_unit": str(self.dental_unit.pk),
+                "patient": str(patient.pk),
+                "appointment": str(den_apt.pk),
+                "doctor": str(self.dentist.pk),
+                "notes": f"Dental Treatment Plan: {plan.procedure_name}",
+                "submit_action": "create_invoice",
+                "item_service_id": [""],
+                "item_description": ["Zirconia Crown Package (Teeth: 36)"],
+                "item_quantity": ["1"],
+                "item_price": ["6500.00"],
+                "item_tax": ["0.00"],
+                "initial_payment_type": "ADVANCE",
+                "initial_payment_mode": "UPI",
+                "initial_payment_amount": "3000.00",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(inv2_res.status_code, 200)
+        inv2 = Invoice.objects.filter(patient=patient, billing_unit=self.dental_unit).exclude(pk=inv1.pk).get()
+        self.assertEqual(inv2.status, Invoice.Status.PARTIAL)
+        self.assertEqual(inv2.paid_amount, Decimal("3000.00"))
+        self.assertEqual(inv2.due_amount, Decimal("3500.00"))
+        self.assertEqual(den_apt.invoices.count(), 2)
+
+        # Appointment detail shows BOTH invoices directly linked to the appointment
+        apt_det = self.client.get(reverse("appointments:appointment_detail", args=[den_apt.pk]), HTTP_X_MODAL_FORM="1")
+        self.assertContains(apt_det, inv1.invoice_number)
+        self.assertContains(apt_det, inv2.invoice_number)
+        self.assertContains(apt_det, "+ Add / New Extra Invoice")
+
+        # 4. Dentist / Reception can pull pending order into editable invoice (or bill separately)
+        self.client.force_login(self.dentist)
+        edit_pull_res = self.client.post(
+            reverse("billing:invoice_edit", args=[inv2.pk]),
+            {
+                "doctor": str(self.dentist.pk),
+                "discount_amount": "0.00",
+                "notes": "Crown + Pulled RVG X-Ray",
+                "row_order_id": ["", str(other_pending.pk)],
+                "item_service_id": ["", ""],
+                "item_description": ["Zirconia Crown Package (Teeth: 36)", "Unrelated X-Ray RVG"],
+                "item_quantity": ["1", "1"],
+                "item_price": ["6500.00", "300.00"],
+                "item_tax": ["0.00", "0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(edit_pull_res.status_code, 200)
+        other_pending.refresh_from_db()
+        inv2.refresh_from_db()
+        self.assertEqual(other_pending.status, BillableOrder.Status.BILLED)
+        self.assertEqual(other_pending.invoice_id, inv2.pk)
+        self.assertEqual(inv2.net_total, Decimal("6800.00"))
+
+        # Cancelling inv2 releases other_pending back to PENDING so nothing gets stranded
+        self.client.force_login(self.dental_admin)
+        cancel_res = self.client.post(reverse("billing:invoice_cancel", args=[inv2.pk]))
+        self.assertEqual(cancel_res.status_code, 302)
+        inv2.refresh_from_db()
+        other_pending.refresh_from_db()
+        self.assertEqual(inv2.status, Invoice.Status.CANCELLED)
+        self.assertEqual(other_pending.status, BillableOrder.Status.PENDING)
+        self.assertIsNone(other_pending.invoice)
+
+        # 5. Eye Surgery & OT Register supports 1-click + Operation Bill -> ?surgery=<pk>
+        eye_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.eye_unit,
+            doctor=self.ophthalmologist,
+            appointment_date=date.today(),
+            status=Appointment.Status.IN_CONSULT,
+        )
+        eye_exam = EyeClinicalExam.objects.create(
+            appointment=eye_apt,
+            patient=patient,
+            ophthalmologist=self.ophthalmologist,
+            diagnosis="Immature Cataract OD",
+        )
+        eye_srv = ServiceItem.objects.filter(billing_unit=self.eye_unit, category=ServiceItem.Category.SURGERY, is_active=True).first()
+        sr = EyeSurgeryRecord.objects.create(
+            patient=patient,
+            eye_exam=eye_exam,
+            surgeon=self.ophthalmologist,
+            service_item=eye_srv,
+            procedure_type=EyeSurgeryRecord.ProcedureType.PHACO,
+            procedure_name="Phaco + Foldable Hydrophobic IOL",
+            eye_side=EyeDiagnosticReport.EyeSide.OD,
+        )
+        self.client.force_login(self.ophthalmologist)
+        ot_page = self.client.get(reverse("ophthalmology:surgeries"))
+        self.assertContains(ot_page, f"?surgery={sr.pk}")
+
+        self.client.force_login(self.reception)
+        surg_inv_get = self.client.get(f"{reverse('billing:invoice_create')}?surgery={sr.pk}", HTTP_X_MODAL_FORM="1")
+        self.assertEqual(surg_inv_get.status_code, 200)
+        self.assertContains(surg_inv_get, "Phaco + Foldable Hydrophobic IOL (OD)")
+        self.assertContains(surg_inv_get, f"Eye Surgery / OT: {sr.procedure_name} ({sr.eye_side})")
+
+        # Patient 360 billing tab shows bulk Bill All link when 2+ orders exist in same unit
+        BillableOrder.objects.create(
+            patient=patient,
+            appointment=den_apt,
+            billing_unit=self.dental_unit,
+            description="Second Extra Dental Charge",
+            quantity=1,
+            unit_price=Decimal("400.00"),
+            ordered_by=self.dentist,
+        )
+        p360_billing = self.client.get(f"{reverse('patients:patient_detail', args=[patient.pk])}?tab=tab-billing")
+        self.assertContains(p360_billing, "Bill All Dental Hospital (2")
+
+    def test_medicine_catalog_groups_unit_isolation_rbac_and_freetext_rx(self):
+        """Unit-scoped Medicine Catalog & Groups, Receptionist/Doctor RBAC permissions, and free-text + group Rx issuing."""
+        from django.utils.html import escape
+        from prescriptions.models import MedicineGroup, MedicineItem
+
+        # Seeded Dental & Eye medicines/groups exist cleanly
+        dental_med = MedicineItem.objects.filter(billing_unit=self.dental_unit, is_active=True).first()
+        eye_med = MedicineItem.objects.filter(billing_unit=self.eye_unit, is_active=True).first()
+        dental_grp = MedicineGroup.objects.filter(billing_unit=self.dental_unit, is_active=True).first()
+        eye_grp = MedicineGroup.objects.filter(billing_unit=self.eye_unit, is_active=True).first()
+        self.assertIsNotNone(dental_med)
+        self.assertIsNotNone(eye_med)
+        self.assertIsNotNone(dental_grp)
+        self.assertIsNotNone(eye_grp)
+
+        # 1. Roles & Users UI expose new permissions; Receptionist starts blocked (403) until granted
+        self.client.force_login(self.developer)
+        role_form_res = self.client.get(reverse("accounts:role_create"), HTTP_X_MODAL_FORM="1")
+        self.assertContains(role_form_res, 'value="prescriptions.medicines"')
+        self.assertContains(role_form_res, 'value="prescriptions.medicine_groups"')
+
+        self.client.force_login(self.reception)
+        self.assertEqual(self.client.get(reverse("prescriptions:medicine_list")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("prescriptions:medicine_group_list")).status_code, 403)
+
+        # Grant medicine catalog & group permissions specifically to this Receptionist user
+        recp_user = User.objects.get(pk=self.reception.pk)
+        recp_user.override_role_features = True
+        recp_user.granted_features = list(recp_user.active_feature_set()) + [
+            "prescriptions.medicines",
+            "prescriptions.medicine_groups",
+        ]
+        recp_user.save(update_fields=["override_role_features", "granted_features"])
+        self.client.force_login(recp_user)
+
+        recp_meds = self.client.get(reverse("prescriptions:medicine_list"))
+        self.assertEqual(recp_meds.status_code, 200)
+        self.assertContains(recp_meds, dental_med.name)
+        self.assertContains(recp_meds, eye_med.name)
+        self.assertContains(recp_meds, "Medicines Catalog")
+
+        # Receptionist creates a new Eye Medicine & Eye Group (master management works end-to-end)
+        create_eye_med = self.client.post(
+            f"{reverse('prescriptions:medicine_create')}?inline=1&unit={self.eye_unit.pk}",
+            {
+                "inline": "1",
+                "preset_unit": str(self.eye_unit.pk),
+                "billing_unit": str(self.eye_unit.pk),
+                "medicine_type": MedicineItem.MedicineType.EYE_DROP,
+                "name": "Timolol 0.5% Eye Drops",
+                "generic_name": "Timolol Maleate",
+                "default_dosage": "1 drop",
+                "default_site_or_eye": "Both Eyes (OU)",
+                "default_frequency": "BD",
+                "default_duration": "1 Month",
+                "default_instructions": "Morning and night",
+                "is_active": "on",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(create_eye_med.status_code, 200)
+        self.assertEqual(create_eye_med.json()["record"]["name"], "Timolol 0.5% Eye Drops")
+
+        create_eye_grp = self.client.post(
+            reverse("prescriptions:medicine_group_create"),
+            {
+                "billing_unit": str(self.eye_unit.pk),
+                "title": "Glaucoma Control Kit",
+                "purpose": "IOP Lowering",
+                "default_notes": "Monitor IOP after 2 weeks.",
+                "is_active": "on",
+                "med_item_id": ["", ""],
+                "med_name": ["Timolol 0.5% Eye Drops", "Custom Eye Gel Unlisted"],
+                "med_dosage": ["1 drop", "Apply thin layer"],
+                "med_site": ["Both Eyes (OU)", "Both Eyes (OU)"],
+                "med_frequency": ["BD", "HS"],
+                "med_duration": ["1 Month", "2 Weeks"],
+                "med_instructions": ["Morning and night", "Bedtime"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(create_eye_grp.status_code, 200)
+        new_eye_grp = MedicineGroup.objects.get(title="Glaucoma Control Kit", billing_unit=self.eye_unit)
+        self.assertEqual(new_eye_grp.items.count(), 2)
+
+        # Toggle & Edit Eye Medicine
+        new_eye_med = MedicineItem.objects.get(name="Timolol 0.5% Eye Drops", billing_unit=self.eye_unit)
+        self.client.post(reverse("prescriptions:medicine_toggle", args=[new_eye_med.pk]))
+        new_eye_med.refresh_from_db()
+        self.assertFalse(new_eye_med.is_active)
+        self.client.post(reverse("prescriptions:medicine_toggle", args=[new_eye_med.pk]))
+        new_eye_med.refresh_from_db()
+        self.assertTrue(new_eye_med.is_active)
+
+        # 2. Strict Dental vs Eye Unit Isolation for Doctors
+        self.client.force_login(self.dentist)
+        den_med_list = self.client.get(reverse("prescriptions:medicine_list"))
+        self.assertContains(den_med_list, dental_med.name)
+        self.assertNotContains(den_med_list, eye_med.name)
+        den_grp_list = self.client.get(reverse("prescriptions:medicine_group_list"))
+        self.assertContains(den_grp_list, escape(dental_grp.title))
+        self.assertNotContains(den_grp_list, escape(eye_grp.title))
+        self.assertEqual(self.client.get(f"{reverse('prescriptions:medicine_list')}?unit=EYE").status_code, 403)
+        self.assertEqual(self.client.get(reverse("prescriptions:medicine_edit", args=[eye_med.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("prescriptions:medicine_group_edit", args=[new_eye_grp.pk])).status_code, 403)
+
+        self.client.force_login(self.ophthalmologist)
+        eye_med_list = self.client.get(reverse("prescriptions:medicine_list"))
+        self.assertContains(eye_med_list, eye_med.name)
+        self.assertContains(eye_med_list, "Timolol 0.5% Eye Drops")
+        self.assertNotContains(eye_med_list, dental_med.name)
+
+        # 3. Dental EMR Rx Modal has ONLY Dental medicines/groups & allows free-text unlisted medicine submit
+        patient = Patient.objects.create(full_name="Meera Rx Combo", phone="7776824564", age_years=33)
+        den_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=date.today(),
+            status=Appointment.Status.IN_CONSULT,
+        )
+        self.client.force_login(self.dentist)
+        den_consult_get = self.client.get(reverse("dental:consult", args=[den_apt.pk]))
+        self.assertContains(den_consult_get, escape(dental_grp.title))
+        self.assertNotContains(den_consult_get, escape(eye_grp.title))
+        self.assertContains(den_consult_get, "dentalRxMedicinesData")
+        self.assertContains(den_consult_get, "dentalMedGroupSelect")
+
+        # Submit Dental Rx combining modified group row + completely unlisted free-text medicine
+        den_rx_post = self.client.post(
+            reverse("dental:consult", args=[den_apt.pk]),
+            {
+                "action": "add_med_rx",
+                "rx_notes": "Warm saline rinse",
+                "med_name": [dental_med.name, "Ketorol DT 10mg Custom Unlisted"],
+                "med_dosage": ["500 mg Modified", "1 Tab"],
+                "med_frequency": ["1-0-1", "SOS"],
+                "med_duration": ["7 Days", "3 Days"],
+                "med_instructions": ["After lunch & dinner", "Dissolve in water"],
+            },
+        )
+        self.assertEqual(den_rx_post.status_code, 302)
+        den_rx = MedicinePrescription.objects.get(appointment=den_apt)
+        den_items = list(den_rx.items.order_by("id"))
+        self.assertEqual(len(den_items), 2)
+        self.assertEqual(den_items[1].medicine_name, "Ketorol DT 10mg Custom Unlisted")
+        self.assertEqual(den_items[1].instructions, "Dissolve in water")
+
+        # Edit Rx modal exposes Dental group selector & saves modifications
+        edit_rx_get = self.client.get(reverse("prescriptions:med_rx_edit", args=[den_rx.pk]), HTTP_X_MODAL_FORM="1")
+        self.assertEqual(edit_rx_get.status_code, 200)
+        self.assertContains(edit_rx_get, "editMedGroupSelect")
+        self.assertContains(edit_rx_get, escape(dental_grp.title))
+        self.assertNotContains(edit_rx_get, escape(eye_grp.title))
+
+        # 4. Eye Exam Rx Modal has ONLY Eye medicines/groups & preserves custom instructions cleanly
+        eye_apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.eye_unit,
+            doctor=self.ophthalmologist,
+            appointment_date=date.today(),
+            status=Appointment.Status.IN_CONSULT,
+        )
+        self.client.force_login(self.ophthalmologist)
+        eye_exam_get = self.client.get(reverse("ophthalmology:exam", args=[eye_apt.pk]))
+        self.assertContains(eye_exam_get, "Glaucoma Control Kit")
+        self.assertNotContains(eye_exam_get, escape(dental_grp.title))
+        self.assertContains(eye_exam_get, "eyeMedGroupSelect")
+
+        eye_rx_post = self.client.post(
+            reverse("ophthalmology:exam", args=[eye_apt.pk]),
+            {
+                "action": "add_med_rx",
+                "rx_notes": "Follow glaucoma check",
+                "med_name": ["Timolol 0.5% Eye Drops", "Unlisted Eye Balm"],
+                "med_dosage": ["1 drop", "Apply thin layer"],
+                "med_side": ["Both Eyes (OU)", "Right Eye (OD)"],
+                "med_frequency": ["BD", "HS"],
+                "med_duration": ["1 Month", "5 Days"],
+                "med_instructions": ["Morning and night", "At bedtime"],
+            },
+        )
+        self.assertEqual(eye_rx_post.status_code, 302)
+        eye_rx = MedicinePrescription.objects.get(appointment=eye_apt)
+        eye_items = list(eye_rx.items.order_by("id"))
+        self.assertEqual(len(eye_items), 2)
+        self.assertEqual(eye_items[1].medicine_name, "Unlisted Eye Balm")
+        self.assertEqual(eye_items[1].instructions, "At bedtime")
+
+        # 4b. Duplicate medicine guard across Group Create/Edit, Rx Edit, and Dental/Eye add_med_rx
+        dup_rx_edit = self.client.post(
+            reverse("prescriptions:med_rx_edit", args=[eye_rx.pk]),
+            {
+                "med_name": ["Timolol 0.5% Eye Drops", "timolol 0.5% eye drops"],
+                "med_dosage": ["1 drop", "1 drop"],
+                "med_site": ["Both Eyes (OU)", "Both Eyes (OU)"],
+                "med_frequency": ["BD", "BD"],
+                "med_duration": ["1 Month", "1 Month"],
+                "med_instructions": ["Morning and night", "Again"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(dup_rx_edit.status_code, 422)
+        self.assertContains(dup_rx_edit, "already listed in this prescription", status_code=422)
+
+        dup_eye_rx = self.client.post(
+            reverse("ophthalmology:exam", args=[eye_apt.pk]),
+            {
+                "action": "add_med_rx",
+                "rx_notes": "Dedup test",
+                "med_name": ["Ofloxacin Eye Drops", "ofloxacin eye drops"],
+                "med_dosage": ["1 drop", "1 drop"],
+                "med_side": ["Both Eyes (OU)", "Both Eyes (OU)"],
+                "med_frequency": ["QID", "QID"],
+                "med_duration": ["7 Days", "7 Days"],
+                "med_instructions": ["Keep first", "Duplicate ignored"],
+            },
+        )
+        self.assertEqual(dup_eye_rx.status_code, 302)
+        dedup_rx = MedicinePrescription.objects.filter(appointment=eye_apt, notes="Dedup test").first()
+        self.assertIsNotNone(dedup_rx)
+        self.assertEqual(dedup_rx.items.count(), 1)
+        self.assertEqual(dedup_rx.items.first().instructions, "Keep first")
+
+        # 5. Catalog JSON API & Duplicate Group Row Guard & Safe Delete checks
+        self.assertEqual(
+            self.client.get(f"{reverse('prescriptions:medicine_catalog_json')}?unit={self.eye_unit.pk}").status_code,
+            200,
+        )
+        self.client.force_login(recp_user)
+        dup_grp_res = self.client.post(
+            reverse("prescriptions:medicine_group_create"),
+            {
+                "billing_unit": str(self.eye_unit.pk),
+                "title": "Duplicate Check Kit",
+                "purpose": "Validation Test",
+                "is_active": "on",
+                "med_item_id": ["", ""],
+                "med_name": ["Timolol 0.5% Eye Drops", "timolol 0.5% eye drops"],
+                "med_dosage": ["1 drop", "1 drop"],
+                "med_site": ["Both Eyes (OU)", "Both Eyes (OU)"],
+                "med_frequency": ["BD", "BD"],
+                "med_duration": ["1 Month", "1 Month"],
+                "med_instructions": ["Morning", "Duplicate"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(dup_grp_res.status_code, 422)
+        self.assertContains(dup_grp_res, "already added in this group", status_code=422)
+        self.assertFalse(MedicineGroup.objects.filter(title="Duplicate Check Kit").exists())
+
+        del_med_res = self.client.post(
+            reverse("prescriptions:medicine_delete", args=[new_eye_med.pk]),
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(del_med_res.status_code, 200)
+        # Group item preserved its text name cleanly even though catalog MedicineItem was deleted
+        new_eye_grp.refresh_from_db()
+        self.assertEqual(new_eye_grp.items.count(), 2)
+        del_grp_res = self.client.post(
+            reverse("prescriptions:medicine_group_delete", args=[new_eye_grp.pk]),
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(del_grp_res.status_code, 200)
+        self.assertFalse(MedicineGroup.objects.filter(pk=new_eye_grp.pk).exists())
+
+    def test_global_top_right_toast_notifications_consistent_across_levels(self):
+        """All Django messages render consistently inside the fixed top-right toast container across pages and levels."""
+        patient = Patient.objects.create(full_name="Toast Rx Patient", phone="7776824564", age_years=29)
+        apt = Appointment.objects.create(
+            patient=patient,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=date.today(),
+            status=Appointment.Status.IN_CONSULT,
+        )
+        rx = MedicinePrescription.objects.create(
+            patient=patient,
+            source_unit=self.dental_unit,
+            appointment=apt,
+            prescribed_by=self.dentist,
+        )
+
+        # 1. Success message on medical dispense renders in top-right #appToastContainer (not inline <main>)
+        self.client.force_login(self.developer)
+        dispense_res = self.client.post(
+            reverse("prescriptions:medical_dispense", args=[rx.pk]),
+            {"dispense_status": MedicinePrescription.DispenseStatus.DISPENSED},
+            follow=True,
+        )
+        self.assertEqual(dispense_res.status_code, 200)
+        self.assertContains(dispense_res, 'id="appToastContainer"')
+        self.assertContains(dispense_res, "fixed top-4 right-4")
+        self.assertContains(dispense_res, 'data-toast-level="success"')
+        self.assertContains(dispense_res, "border-l-emerald-500")
+        self.assertContains(dispense_res, f"Prescription {rx.rx_number} marked Dispensed.")
+        self.assertContains(dispense_res, "/static/js/toast.js")
+
+        # 2. Error message on blank Dental Rx submit uses the exact same top-right toast container
+        err_res = self.client.post(
+            reverse("dental:consult", args=[apt.pk]),
+            {"action": "add_med_rx", "med_name": [""]},
+            follow=True,
+        )
+        self.assertEqual(err_res.status_code, 200)
+        self.assertContains(err_res, 'data-toast-level="error"')
+        self.assertContains(err_res, "border-l-rose-500")
+        self.assertContains(err_res, "Add at least one medicine name.")
+
+        # 3. Info message on Logout -> Login page renders with the same top-right toast UI
+        logout_res = self.client.post(reverse("accounts:logout"), follow=True)
+        self.assertEqual(logout_res.status_code, 200)
+        self.assertContains(logout_res, 'id="appToastContainer"')
+        self.assertContains(logout_res, 'data-toast-level="info"')
+        self.assertContains(logout_res, "border-l-sky-500")
+        self.assertContains(logout_res, "You have been logged out safely.")

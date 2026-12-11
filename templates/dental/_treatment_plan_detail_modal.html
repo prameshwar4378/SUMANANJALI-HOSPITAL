@@ -76,9 +76,10 @@
             <span class="text-muted-foreground mx-1">—</span>
             <span class="font-medium text-foreground">{{ sit.stage_notes }}</span>
           </div>
-          <div class="text-[11px] text-muted-foreground">
-            {{ sit.performed_by.display_name|default:"Clinician" }}
-            {% if sit.is_completed %}<span class="ml-1.5 text-emerald-600 font-semibold">✓ Completed</span>{% endif %}
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span>{{ sit.performed_by.display_name|default:"Clinician" }}{% if sit.is_completed %}<span class="ml-1.5 text-emerald-600 font-semibold">✓ Completed</span>{% endif %}</span>
+            <a href="{% url 'dental:sitting_edit' sit.pk %}?next={{ next_url|urlencode }}" data-modal-form data-modal-size="md" class="font-semibold text-primary hover:underline">Edit</a>
+            <a href="{% url 'dental:sitting_delete' sit.pk %}?next={{ next_url|urlencode }}" data-modal-form data-modal-size="sm" class="font-semibold text-rose-600 hover:underline">Delete</a>
           </div>
         </div>
         {% endfor %}
@@ -95,7 +96,12 @@
         <div class="text-foreground whitespace-pre-line">{{ plan.notes|default:"No clinical plan notes recorded." }}</div>
       </div>
       <div class="p-3 rounded-xl border border-border bg-muted/15 space-y-1.5">
-        <div class="text-[10px] font-bold uppercase text-muted-foreground">Linked Dental Billing Orders</div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-[10px] font-bold uppercase text-muted-foreground">Linked Dental Billing Orders</div>
+          {% if request.user|has_feature:'billing.create_invoice' or request.user|has_feature:'billing.orders' or request.user.is_consulting_doctor %}
+            <a href="{% url 'billing:invoice_create' %}?plan={{ plan.pk }}&next={{ next_url|urlencode }}" data-modal-form data-modal-size="xl" class="text-[11px] font-semibold text-emerald-600 hover:underline">+ Bill / Extra Invoice</a>
+          {% endif %}
+        </div>
         {% for ord in related_orders %}
           <div class="flex items-center justify-between gap-2 text-[11px]">
             <span class="truncate font-medium">{{ ord.description }}</span>
@@ -144,3 +150,19 @@
     </div>
   </div>
 </form>
+
+<script data-modal-script>
+(function () {
+  const root = document.getElementById('globalFormModalDialog') || document;
+  const srvSel = root.querySelector('select[name="service_item"]');
+  if (!srvSel) return;
+  srvSel.addEventListener('searchable-select:quick-added', (e) => {
+    const rec = e.detail && e.detail.record;
+    if (!rec) return;
+    const procInput = root.querySelector('input[name="procedure_name"]');
+    const costInput = root.querySelector('input[name="estimated_cost"]');
+    if (procInput && !procInput.value.trim() && rec.name) procInput.value = rec.name;
+    if (costInput && (!costInput.value || parseFloat(costInput.value) === 0) && rec.price) costInput.value = rec.price;
+  });
+})();
+</script>

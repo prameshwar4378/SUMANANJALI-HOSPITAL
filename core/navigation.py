@@ -187,7 +187,7 @@ def get_sidebar_navigation(request):
             }
         )
 
-    # 5. Interconnected Sharing
+    # 5. Interconnected Sharing & Rx Masters
     sharing_items = []
     if user.has_feature("sharing.medical_rx"):
         sharing_items.append(_item("Medical Rx Queue", "prescriptions:medical_queue"))
@@ -195,6 +195,32 @@ def get_sidebar_navigation(request):
         sharing_items.append(_item("Opticals Rx Queue", "prescriptions:optical_queue"))
     if user.has_feature("sharing.referrals"):
         sharing_items.append(_item("Cross-Referrals", "prescriptions:referral_list"))
+    if user.has_feature("prescriptions.medicines"):
+        sharing_items.append(
+            _item(
+                "Medicines Catalog",
+                "prescriptions:medicine_list",
+                exact_matches={
+                    "prescriptions:medicine_list",
+                    "prescriptions:medicine_create",
+                    "prescriptions:medicine_edit",
+                    "prescriptions:medicine_delete",
+                },
+            )
+        )
+    if user.has_feature("prescriptions.medicine_groups"):
+        sharing_items.append(
+            _item(
+                "Medicine Groups",
+                "prescriptions:medicine_group_list",
+                exact_matches={
+                    "prescriptions:medicine_group_list",
+                    "prescriptions:medicine_group_create",
+                    "prescriptions:medicine_group_edit",
+                    "prescriptions:medicine_group_delete",
+                },
+            )
+        )
     if sharing_items:
         raw_groups.append(
             {
@@ -206,62 +232,59 @@ def get_sidebar_navigation(request):
             }
         )
 
-    # 6. Developer Panel / Management
+    # 6. Developer Panel / Management (Consolidated Meaningful Entries + Tabbed Workspaces)
     mgmt_items = []
     if user.has_feature("reports.view"):
         mgmt_items.append(
             _item(
-                "Reports & Collections",
+                "Reports",
                 "reports:overview",
                 prefix_matches={"reports:"},
             )
         )
-    if user.has_feature("admin.staff"):
+    if user.has_any_feature("admin.staff", "admin.roles"):
         mgmt_items.append(
             _item(
-                "Users & Feature Access",
-                "accounts:staff_list",
+                "Users & Roles",
+                "accounts:staff_list" if user.has_feature("admin.staff") else "accounts:role_list",
                 exact_matches={
                     "accounts:staff_list",
                     "accounts:staff_create",
                     "accounts:staff_edit",
-                },
-            )
-        )
-    if user.has_feature("admin.roles"):
-        mgmt_items.append(
-            _item(
-                "Dynamic Role Builder",
-                "accounts:role_list",
-                exact_matches={
                     "accounts:role_list",
                     "accounts:role_create",
                     "accounts:role_edit",
                 },
             )
         )
-    if user.has_feature("admin.hospital_branding"):
+    if user.has_any_feature("admin.hospital_branding", "admin.billing_units", "admin.whatsapp"):
         mgmt_items.append(
             _item(
-                "Hospital Branding",
-                "core:hospital_settings",
-                is_modal=True,
-                modal_size="lg",
-            )
-        )
-    if user.has_feature("admin.billing_units"):
-        mgmt_items.append(
-            _item(
-                "Billing Titles Setup",
-                "core:billing_unit_list",
+                "Settings",
+                "core:settings",
                 exact_matches={
+                    "core:settings",
+                    "core:hospital_settings",
                     "core:billing_unit_list",
+                    "core:billing_unit_create",
+                    "core:billing_unit_detail",
                     "core:billing_unit_edit",
+                    "core:billing_unit_delete",
+                    "notifications:whatsapp_settings",
                 },
             )
         )
-    if user.has_feature("admin.audit_logs"):
-        mgmt_items.append(_item("Audit Logs", "core:audit_log_list"))
+    if user.has_any_feature("admin.audit_logs", "admin.whatsapp", "admin.hospital_branding"):
+        mgmt_items.append(
+            _item(
+                "Activity Logs",
+                "core:audit_log_list" if user.has_feature("admin.audit_logs") else "notifications:logs",
+                exact_matches={
+                    "core:audit_log_list",
+                    "notifications:logs",
+                },
+            )
+        )
 
     if mgmt_items:
         raw_groups.append(

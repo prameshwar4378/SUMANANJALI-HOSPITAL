@@ -37,9 +37,11 @@
           <td class="py-3 px-4">{{ ref.reason }}</td>
           <td class="py-3 px-4 font-semibold">{{ ref.get_priority_display }}</td>
           <td class="py-3 px-4"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ ref.status|status_badge_classes }}">{{ ref.get_status_display }}</span></td>
-          <td class="py-3 px-4 text-right">
-            {% if ref.status == 'PENDING' %}
+          <td class="py-3 px-4 text-right whitespace-nowrap space-x-2">
+            {% if ref.status == 'PENDING' and not ref.booked_appointment %}
               <a href="{% url 'appointments:appointment_book' %}?patient={{ ref.patient.pk }}&referral={{ ref.pk }}&unit={{ ref.to_unit.pk }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded bg-primary text-primary-foreground font-semibold text-[11px]">Book Target Slot</a>
+              <a href="{% url 'prescriptions:referral_edit' ref.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="md" class="font-semibold text-primary hover:underline">Edit</a>
+              <a href="{% url 'prescriptions:referral_delete' ref.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="font-semibold text-rose-600 hover:underline">Delete</a>
             {% elif ref.booked_appointment %}
               <span class="font-mono text-[11px]">{{ ref.booked_appointment.appointment_no }}</span>
             {% endif %}

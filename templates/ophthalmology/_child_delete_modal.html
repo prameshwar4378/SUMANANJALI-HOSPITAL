@@ -1,0 +1,53 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    {% if can_delete %}
+      <span class="w-6 h-6 rounded-md bg-rose-500/15 text-rose-600 inline-flex items-center justify-center text-xs font-extrabold">!</span>
+      <span>{{ modal_title|default:"Confirm Delete Record" }}</span>
+    {% else %}
+      <span class="w-6 h-6 rounded-md bg-amber-500/15 text-amber-600 inline-flex items-center justify-center text-xs font-extrabold">!</span>
+      <span>{{ blocked_title|default:"Cannot Delete Record" }}</span>
+    {% endif %}
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close (Esc)">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted" title="Close">✕</a>
+  {% endif %}
+</div>
+
+<div data-modal-scroll class="p-5 space-y-4 text-xs">
+  <div class="rounded-lg border border-border bg-muted/20 p-3.5 space-y-1">
+    <div class="font-bold text-sm text-foreground">{{ item_title }}</div>
+    {% if item_subtitle %}
+      <div class="text-[11px] text-muted-foreground">{{ item_subtitle }}</div>
+    {% endif %}
+  </div>
+
+  {% if can_delete %}
+    <div class="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3.5 space-y-1 text-rose-700 dark:text-rose-300">
+      <div class="font-bold">Warning: Permanent Deletion</div>
+      <p>{{ delete_warning|default:"This action permanently deletes the selected record." }}</p>
+    </div>
+  {% else %}
+    <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-1.5 text-amber-800 dark:text-amber-300">
+      <div class="font-bold">Deletion Blocked</div>
+      <p>{{ block_reason }}</p>
+    </div>
+  {% endif %}
+</div>
+
+<div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">{% if can_delete %}Cancel{% else %}Close{% endif %}</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">{% if can_delete %}Cancel{% else %}Back{% endif %}</a>
+  {% endif %}
+
+  {% if can_delete %}
+    <form method="post" action="{{ form_action|default:request.get_full_path }}" {% if is_modal_popup %}data-ajax-modal-form{% endif %} class="inline">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <button type="submit" class="h-9 px-5 rounded-md bg-rose-600 text-white hover:bg-rose-700 text-xs font-semibold cursor-pointer shadow-sm">{{ confirm_label|default:"Yes, Delete" }}</button>
+    </form>
+  {% endif %}
+</div>

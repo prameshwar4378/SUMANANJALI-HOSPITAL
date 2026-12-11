@@ -1,0 +1,52 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    <span class="w-6 h-6 rounded-md {% if can_delete %}bg-rose-500/15 text-rose-600{% else %}bg-amber-500/15 text-amber-600{% endif %} inline-flex items-center justify-center text-xs font-extrabold">!</span>
+    <span>{% if can_delete %}Confirm Remove Pending Order{% else %}Cannot Remove Order{% endif %}</span>
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close (Esc)">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% url 'billing:order_delete' order.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <div data-modal-scroll class="p-5 space-y-4 text-xs">
+    <div class="rounded-lg border border-border bg-muted/20 p-3.5 space-y-1">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-bold text-foreground">{{ order.patient.full_name }} ({{ order.patient.uhid }})</span>
+        <span class="px-2 py-0.5 rounded bg-[#28375C]/10 text-[#28375C] dark:text-blue-300 font-semibold text-[11px]">{{ order.billing_unit.billing_title }}</span>
+      </div>
+      <div class="text-sm font-bold text-foreground">{{ order.description }}</div>
+      <div class="text-[11px] text-muted-foreground font-mono">Qty: {{ order.quantity }} × ₹{{ order.unit_price }} (Tax {{ order.tax_percent }}%) • Est. Total: ₹{{ order.estimated_total }}</div>
+    </div>
+
+    {% if can_delete %}
+      <div class="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3.5 space-y-1 text-rose-700 dark:text-rose-300">
+        <div class="font-bold">Warning: Remove Unbilled Order</div>
+        <p>This will permanently remove the pending billable order from the billing queue and Actual/Full Pending totals. Existing generated invoices are unaffected.</p>
+      </div>
+    {% else %}
+      <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-1 text-amber-800 dark:text-amber-300">
+        <div class="font-bold">Already Billed / Closed</div>
+        <p>This order can no longer be removed because it is already linked to an invoice or closed.</p>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">{% if can_delete %}Cancel{% else %}Close{% endif %}</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">{% if can_delete %}Cancel{% else %}Back{% endif %}</a>
+    {% endif %}
+
+    {% if can_delete %}
+      <button type="submit" class="h-9 px-5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer shadow-sm">Yes, Remove Order</button>
+    {% endif %}
+  </div>
+</form>

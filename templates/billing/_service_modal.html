@@ -1,15 +1,31 @@
+{% load ui_tags %}
 <div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
-  <h3 class="text-sm font-bold text-foreground">{% if is_create %}New Service Tariff Item{% else %}Edit Service: {{ service.name }}{% endif %}</h3>
+  <div>
+    <h3 class="text-sm font-bold text-foreground">{% if is_create %}New Service Tariff Item{% else %}Edit Service: {{ service.name }}{% endif %}</h3>
+    {% if is_inline %}
+      <p class="text-[11px] text-muted-foreground mt-0.5">Save here — this popup closes automatically and selects the new service behind.</p>
+    {% endif %}
+  </div>
   {% if is_modal_popup %}
-    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+    <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
   {% else %}
     <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
   {% endif %}
 </div>
 
-<form method="post" action="{% if is_create %}{% url 'billing:service_create' %}{% else %}{% url 'billing:service_edit' service.pk %}{% endif %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+<form method="post" action="{% if is_create %}{% url 'billing:service_create' %}{% if is_inline %}?inline=1{% if preset_unit_id %}&unit={{ preset_unit_id }}{% endif %}{% endif %}{% else %}{% url 'billing:service_edit' service.pk %}{% endif %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
   {% csrf_token %}
+  {% if is_inline %}<input type="hidden" name="inline" value="1">{% endif %}
+  {% if preset_unit_id %}<input type="hidden" name="preset_unit" value="{{ preset_unit_id }}">{% endif %}
   <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
+    {% if not form.billing_unit.field.queryset.exists %}
+      <div class="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+        <span>No active Billing Units configured yet. {% if request.user|has_feature:'admin.billing_units' and not is_inline %}Use <strong>+ Add New Billing Unit</strong> inside the dropdown below or {% else %}Configure units in {% endif %}Settings before creating services.</span>
+        {% if request.user|has_feature:'admin.billing_units' %}
+          <a href="{% url 'core:settings' %}?tab=units" class="font-bold underline shrink-0">Go to Billing Units →</a>
+        {% endif %}
+      </div>
+    {% endif %}
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
       {% for field in form %}
         {% include "components/_form_field.html" with field=field %}
@@ -18,10 +34,48 @@
   </div>
   <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
     {% if is_modal_popup %}
-      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+      <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
     {% else %}
       <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
     {% endif %}
-    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Save Service</button>
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">{% if is_inline %}Save &amp; Select Service{% else %}Save Service{% endif %}</button>
   </div>
 </form>
+
+{% if is_create and unit_code_suggestions_json %}
+<script type="application/json" id="unitCodeSuggestionsJson">{{ unit_code_suggestions_json|safe }}</script>
+<script data-modal-script>
+(function () {
+  const nestedRoot = document.getElementById('nestedFormModalDialog');
+  const globalRoot = document.getElementById('globalFormModalDialog');
+  const root =
+    (nestedRoot && nestedRoot.querySelector('form[action*="services/"]')) ||
+    (globalRoot && globalRoot.querySelector('form[action*="services/"]')) ||
+    document;
+  const unitSel = root.querySelector('#id_billing_unit');
+  const codeInp = root.querySelector('#id_code');
+  const mapEl = root.querySelector('#unitCodeSuggestionsJson') || document.getElementById('unitCodeSuggestionsJson');
+  if (!unitSel || !codeInp || !mapEl) return;
+
+  let codeMap = {};
+  try { codeMap = JSON.parse(mapEl.textContent || '{}'); } catch (e) {}
+  let userEditedCode = false;
+  codeInp.addEventListener('input', () => {
+    userEditedCode = Boolean(codeInp.value.trim()) && !Object.values(codeMap).includes(codeInp.value.trim());
+  });
+
+  unitSel.addEventListener('searchable-select:quick-added', (e) => {
+    const rec = e.detail && e.detail.record;
+    if (rec && rec.id != null && rec.invoice_prefix) {
+      codeMap[String(rec.id)] = `${String(rec.invoice_prefix).toUpperCase().slice(0, 8)}-001`;
+    }
+  });
+
+  unitSel.addEventListener('change', () => {
+    if (userEditedCode) return;
+    const suggested = codeMap[String(unitSel.value || '')];
+    if (suggested) codeInp.value = suggested;
+  });
+})();
+</script>
+{% endif %}

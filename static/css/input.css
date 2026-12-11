@@ -194,6 +194,27 @@
   animation: modalNudge 0.18s ease-out;
 }
 
+/* Global Top-Right Toast Enter & Leave Transitions */
+@keyframes appToastSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(1rem, -0.35rem, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.app-toast {
+  animation: appToastSlideIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.app-toast.is-leaving {
+  opacity: 0;
+  transform: translate3d(1.25rem, 0, 0) scale(0.96);
+  pointer-events: none;
+}
+
 /* Custom thin scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

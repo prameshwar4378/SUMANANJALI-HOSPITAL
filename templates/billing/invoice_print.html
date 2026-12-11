@@ -92,6 +92,11 @@
     <!-- Summary -->
     <div class="flex justify-between items-start gap-4 text-xs">
       <div class="space-y-1 max-w-sm">
+        {% if invoice.notes %}
+          <div class="text-[11px] text-gray-800 bg-gray-50 border border-gray-200 rounded px-2 py-1 mb-1">
+            <strong>Treatment / OT Notes:</strong> {{ invoice.notes }}
+          </div>
+        {% endif %}
         {% if invoice.payments.exists %}
         <div class="font-bold">Payment Receipts:</div>
         {% for tx in invoice.payments.all %}
@@ -109,6 +114,9 @@
         <div class="flex justify-between font-bold text-sm border-t border-gray-400 pt-1"><span>Net Payable:</span><span class="font-mono">₹{{ invoice.net_total }}</span></div>
         <div class="flex justify-between font-semibold text-emerald-700"><span>Paid:</span><span class="font-mono">₹{{ invoice.paid_amount }}</span></div>
         <div class="flex justify-between font-bold text-red-700"><span>Balance Due:</span><span class="font-mono">₹{{ invoice.due_amount }}</span></div>
+        {% if invoice.overpaid_amount > 0 %}
+        <div class="flex justify-between font-bold text-amber-700"><span>Refund Credit Due:</span><span class="font-mono">₹{{ invoice.overpaid_amount }}</span></div>
+        {% endif %}
       </div>
     </div>
 

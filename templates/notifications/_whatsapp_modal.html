@@ -1,0 +1,228 @@
+{% if request.user.is_authenticated %}
+<div id="whatsappSendModal" data-csrf="{{ csrf_token }}" data-preview-url="{% url 'notifications:api_preview' %}" data-send-url="{% url 'notifications:api_send' %}" class="fixed inset-0 z-[70] hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="waModalTitle">
+  <div class="w-full max-w-xl rounded-xl border border-border bg-card text-foreground shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <!-- Header -->
+    <div class="px-5 py-3.5 border-b border-border bg-[#075E54] text-white flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-7 h-7 rounded-lg bg-white/15 inline-flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.375c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.969S17.547 2 12.031 2zm5.813 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.188.109-1.906-.125-.438-.141-1-.328-1.719-.641-3.031-1.313-5.016-4.375-5.172-4.578-.156-.203-1.234-1.641-1.234-3.125s.781-2.219 1.063-2.516c.266-.297.594-.375.797-.375h.578c.188 0 .438-.078.688.531.266.641.891 2.172.969 2.328.078.156.125.344.031.547-.109.203-.156.328-.313.516-.156.188-.328.406-.469.547-.156.156-.328.328-.141.656.188.313.844 1.391 1.813 2.25 1.25 1.109 2.297 1.453 2.609 1.609.313.156.5.125.688-.078.188-.219.797-.922 1.016-1.234.219-.313.422-.266.719-.156.297.109 1.875.891 2.203 1.047.313.156.531.234.609.375.078.125.078.75-.172 1.453z"/></svg>
+        </span>
+        <div class="min-w-0">
+          <h3 id="waModalTitle" class="text-sm font-bold truncate">Send WhatsApp Message</h3>
+          <div id="waModalSubtitle" class="text-[11px] text-white/80 truncate">Preparing message preview...</div>
+        </div>
+      </div>
+      <button type="button" onclick="closeWhatsAppModal()" class="p-1.5 rounded-md hover:bg-white/15 text-white cursor-pointer" aria-label="Close">✕</button>
+    </div>
+
+    <!-- Body -->
+    <div class="p-5 overflow-y-auto space-y-3.5 text-xs">
+      <div id="waModalStatus" class="hidden rounded-lg border p-3 text-xs font-medium"></div>
+
+      <div id="waPhoneChoicesWrap" class="hidden space-y-1">
+        <label class="text-[11px] font-semibold text-muted-foreground">Quick Select Number</label>
+        <select id="waPhoneSelect" onchange="document.getElementById('waPhoneInput').value = this.value" class="w-full h-9 px-2.5 rounded-md border border-input bg-background text-xs"></select>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label for="waRecipientNameInput" class="block text-[11px] font-semibold text-muted-foreground mb-1">Recipient Name</label>
+          <input id="waRecipientNameInput" type="text" class="w-full h-9 px-3 rounded-md border border-input bg-background text-xs" />
+        </div>
+        <div>
+          <label for="waPhoneInput" class="block text-[11px] font-semibold text-muted-foreground mb-1">WhatsApp Mobile Number</label>
+          <input id="waPhoneInput" type="text" placeholder="10-digit mobile or with country code" class="w-full h-9 px-3 rounded-md border border-input bg-background text-xs font-mono" />
+        </div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label for="waMessageInput" class="text-[11px] font-semibold text-muted-foreground">Message Preview (Editable before sending)</label>
+          <span id="waCharCount" class="text-[10px] font-mono text-muted-foreground">0 chars</span>
+        </div>
+        <textarea id="waMessageInput" rows="10" class="w-full p-3 rounded-lg border border-input bg-background text-xs font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500/40"></textarea>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="px-5 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+      <button type="button" id="waDeeplinkBtn" onclick="submitWhatsAppModal(true)" class="h-9 px-3.5 rounded-md border border-emerald-600/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 text-xs font-semibold cursor-pointer">
+        Open WhatsApp Web (wa.me) ↗
+      </button>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="closeWhatsAppModal()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+        <button type="button" id="waSendBridgeBtn" onclick="submitWhatsAppModal(false)" class="h-9 px-4 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm cursor-pointer">
+          Send Now via Bridge
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  let _waState = { eventKey: 'CUSTOM_MESSAGE', entityType: '', entityId: '', entityRef: '' };
+
+  function setWaStatus(type, text) {
+    const el = document.getElementById('waModalStatus');
+    if (!el) return;
+    if (!text) {
+      el.classList.add('hidden');
+      el.textContent = '';
+      return;
+    }
+    el.className = 'rounded-lg border p-3 text-xs font-medium';
+    if (type === 'success') {
+      el.classList.add('border-emerald-500/40', 'bg-emerald-500/10', 'text-emerald-700', 'dark:text-emerald-300');
+    } else if (type === 'info') {
+      el.classList.add('border-blue-500/40', 'bg-blue-500/10', 'text-blue-700', 'dark:text-blue-300');
+    } else {
+      el.classList.add('border-rose-500/40', 'bg-rose-500/10', 'text-rose-700', 'dark:text-rose-300');
+    }
+    el.textContent = text;
+    el.classList.remove('hidden');
+  }
+
+  function updateCharCount() {
+    const txt = document.getElementById('waMessageInput');
+    const lbl = document.getElementById('waCharCount');
+    if (txt && lbl) lbl.textContent = `${txt.value.length} chars`;
+  }
+
+  document.addEventListener('input', function (e) {
+    if (e.target && e.target.id === 'waMessageInput') updateCharCount();
+  });
+
+  window.closeWhatsAppModal = function () {
+    const modal = document.getElementById('whatsappSendModal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+  };
+
+  window.openWhatsAppModal = async function (opts) {
+    const modal = document.getElementById('whatsappSendModal');
+    if (!modal) return;
+
+    _waState = {
+      eventKey: opts.eventKey || 'CUSTOM_MESSAGE',
+      entityType: opts.entityType || '',
+      entityId: opts.entityId || '',
+      entityRef: opts.entityRef || '',
+    };
+
+    const titleEl = document.getElementById('waModalTitle');
+    const subEl = document.getElementById('waModalSubtitle');
+    const phoneInput = document.getElementById('waPhoneInput');
+    const nameInput = document.getElementById('waRecipientNameInput');
+    const msgInput = document.getElementById('waMessageInput');
+    const choicesWrap = document.getElementById('waPhoneChoicesWrap');
+    const choicesSel = document.getElementById('waPhoneSelect');
+
+    titleEl.textContent = 'Send WhatsApp Message';
+    subEl.textContent = 'Loading rendered message preview...';
+    phoneInput.value = opts.phone || '';
+    nameInput.value = opts.recipientName || 'Patient';
+    msgInput.value = '';
+    choicesWrap.classList.add('hidden');
+    setWaStatus(null, '');
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+
+    const params = new URLSearchParams({
+      event_key: _waState.eventKey,
+      entity_type: _waState.entityType,
+      entity_id: _waState.entityId,
+    });
+    if (opts.phone) params.set('phone', opts.phone);
+    if (opts.customText) params.set('custom_text', opts.customText);
+
+    try {
+      const resp = await fetch(`${modal.dataset.previewUrl}?${params.toString()}`, {
+        headers: { 'Accept': 'application/json' },
+      });
+      const data = await resp.json();
+      if (!data.success) {
+        setWaStatus('error', data.error || 'Could not load preview.');
+        return;
+      }
+      titleEl.textContent = data.event_title || 'Send WhatsApp Message';
+      subEl.textContent = data.entity_ref ? `${data.recipient_name} • Ref: ${data.entity_ref}` : data.recipient_name;
+      nameInput.value = data.recipient_name || 'Patient';
+      phoneInput.value = data.recipient_phone || opts.phone || '';
+      msgInput.value = data.message || '';
+      _waState.entityRef = data.entity_ref || _waState.entityRef;
+      updateCharCount();
+
+      if (data.phone_choices && data.phone_choices.length > 1) {
+        choicesSel.innerHTML = '';
+        data.phone_choices.forEach(c => {
+          const opt = document.createElement('option');
+          opt.value = c.phone;
+          opt.textContent = c.label;
+          choicesSel.appendChild(opt);
+        });
+        choicesWrap.classList.remove('hidden');
+      }
+    } catch (err) {
+      setWaStatus('error', 'Failed to communicate with server for preview.');
+    }
+  };
+
+  window.submitWhatsAppModal = async function (useDeeplink) {
+    const modal = document.getElementById('whatsappSendModal');
+    if (!modal) return;
+    const btn = useDeeplink ? document.getElementById('waDeeplinkBtn') : document.getElementById('waSendBridgeBtn');
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = useDeeplink ? 'Preparing...' : 'Sending...';
+    setWaStatus('info', useDeeplink ? 'Logging link...' : 'Sending via local WhatsApp Bridge...');
+
+    const phone = document.getElementById('waPhoneInput').value.trim();
+    const message = document.getElementById('waMessageInput').value.trim();
+    const recipientName = document.getElementById('waRecipientNameInput').value.trim();
+
+    try {
+      const resp = await fetch(modal.dataset.sendUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': modal.dataset.csrf,
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({
+          event_key: _waState.eventKey,
+          entity_type: _waState.entityType,
+          entity_id: _waState.entityId,
+          entity_ref: _waState.entityRef,
+          recipient_name: recipientName,
+          phone: phone,
+          message: message,
+          manual_deeplink: !!useDeeplink,
+        }),
+      });
+      const data = await resp.json();
+      if (data.success) {
+        setWaStatus('success', data.message || 'Dispatched successfully!');
+        if (window.AppToast) {
+          window.AppToast.success(data.message || 'Dispatched successfully!', 'WhatsApp Dispatched');
+        }
+        if (useDeeplink && data.manual_url) {
+          window.open(data.manual_url, '_blank', 'noopener');
+        }
+        setTimeout(() => closeWhatsAppModal(), 1000);
+      } else {
+        setWaStatus('error', data.error || 'Failed to send WhatsApp message.');
+      }
+    } catch (err) {
+      setWaStatus('error', 'Network error while dispatching message.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  };
+})();
+</script>
+{% endif %}

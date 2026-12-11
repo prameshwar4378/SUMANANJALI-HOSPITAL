@@ -1,0 +1,96 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-[#28375C] text-white font-mono text-[11px] font-bold">{{ unit.code }}</span>
+    <span>Billing Unit Details</span>
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4 text-xs">
+  {% with u_logo=unit|effective_unit_logo:hospital_logo %}
+  <div class="rounded-xl border border-border bg-muted/20 p-4 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      {% if u_logo %}
+        <img src="{{ u_logo }}" alt="{{ unit.billing_title }}" class="w-14 h-14 rounded-xl border border-border bg-white p-1 object-contain shrink-0 shadow-sm">
+      {% else %}
+        <span class="w-14 h-14 rounded-xl text-white inline-flex items-center justify-center font-extrabold text-base shrink-0" style="background-color: {{ unit.accent_color|default:'#28375C' }};">{{ unit.token_prefix }}</span>
+      {% endif %}
+      <div class="min-w-0 space-y-0.5">
+        <div class="text-sm font-extrabold uppercase tracking-wide" style="color: {{ unit.accent_color|default:'#28375C' }};">{{ unit.billing_title }}</div>
+        <div class="text-xs font-semibold text-foreground">{{ unit.name }} <span class="font-mono text-muted-foreground">({{ unit.code }})</span></div>
+        {% if unit.subtitle %}<div class="text-[11px] text-muted-foreground">{{ unit.subtitle }}</div>{% endif %}
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-1.5">
+      {% if unit.is_active %}
+        <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-semibold">Active</span>
+      {% else %}
+        <span class="px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-600 border border-rose-500/20 font-semibold">Inactive</span>
+      {% endif %}
+      {% if unit.is_clinical %}
+        <span class="px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 font-semibold">Clinical OPD</span>
+      {% endif %}
+      {% if unit.is_billing_active %}
+        <span class="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-semibold">Billing Enabled</span>
+      {% endif %}
+    </div>
+  </div>
+  {% endwith %}
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+    <div class="rounded-lg border border-border p-3.5 space-y-2 bg-card">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">Numbering &amp; Identity</div>
+      <div class="flex justify-between gap-2"><span class="text-muted-foreground">System Code:</span><strong class="font-mono">{{ unit.code }}</strong></div>
+      <div class="flex justify-between gap-2"><span class="text-muted-foreground">Invoice Prefix:</span><strong class="font-mono">{{ unit.invoice_prefix }}-</strong></div>
+      <div class="flex justify-between gap-2"><span class="text-muted-foreground">Next Invoice Seq:</span><strong class="font-mono">{{ unit.next_invoice_seq }}</strong></div>
+      <div class="flex justify-between gap-2"><span class="text-muted-foreground">OPD Token Prefix:</span><strong class="font-mono">{{ unit.token_prefix }}-</strong></div>
+      <div class="flex justify-between gap-2"><span class="text-muted-foreground">Display Order:</span><strong class="font-mono">{{ unit.display_order }}</strong></div>
+      <div class="flex justify-between items-center gap-2">
+        <span class="text-muted-foreground">Accent Color:</span>
+        <span class="inline-flex items-center gap-1.5 font-mono font-semibold">
+          <span class="w-3.5 h-3.5 rounded border border-border inline-block" style="background-color: {{ unit.accent_color|default:'#28375C' }};"></span>
+          {{ unit.accent_color|default:'#28375C' }}
+        </span>
+      </div>
+    </div>
+
+    <div class="rounded-lg border border-border p-3.5 space-y-2 bg-card">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">Contact, Legal &amp; Print Footer</div>
+      <div class="flex justify-between gap-2"><span class="text-muted-foreground">Phone:</span><strong>{{ unit.phone|default:"—" }}</strong></div>
+      <div class="flex justify-between gap-2"><span class="text-muted-foreground">Email:</span><strong>{{ unit.email|default:"—" }}</strong></div>
+      <div class="flex justify-between gap-2"><span class="text-muted-foreground">Registration No:</span><strong>{{ unit.registration_no|default:"—" }}</strong></div>
+      <div class="flex justify-between gap-2"><span class="text-muted-foreground">GST / Tax ID:</span><strong class="font-mono">{{ unit.tax_id|default:"—" }}</strong></div>
+      <div><span class="text-muted-foreground">Address:</span> <span class="font-medium text-foreground">{{ unit.address|default:"—" }}</span></div>
+      <div><span class="text-muted-foreground">Print Footer:</span> <span class="font-medium text-foreground">{{ unit.footer_notes|default:"—" }}</span></div>
+    </div>
+  </div>
+
+  <!-- Linked Records Usage -->
+  <div class="rounded-lg border border-border p-3.5 bg-muted/15 space-y-2">
+    <div class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Linked Hospital Records</div>
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+      <div class="rounded-md border border-border bg-card p-2"><div class="text-sm font-extrabold font-mono">{{ stats.services }}</div><div class="text-[10px] text-muted-foreground">Services</div></div>
+      <div class="rounded-md border border-border bg-card p-2"><div class="text-sm font-extrabold font-mono">{{ stats.invoices }}</div><div class="text-[10px] text-muted-foreground">Invoices</div></div>
+      <div class="rounded-md border border-border bg-card p-2"><div class="text-sm font-extrabold font-mono">{{ stats.orders }}</div><div class="text-[10px] text-muted-foreground">Orders</div></div>
+      <div class="rounded-md border border-border bg-card p-2"><div class="text-sm font-extrabold font-mono">{{ stats.appointments }}</div><div class="text-[10px] text-muted-foreground">Appointments</div></div>
+      <div class="rounded-md border border-border bg-card p-2"><div class="text-sm font-extrabold font-mono">{{ stats.staff }}</div><div class="text-[10px] text-muted-foreground">Staff Assigned</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="px-5 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+  <a href="{% url 'core:billing_unit_delete' unit.pk %}?next={{ next_url|urlencode }}" {% if is_modal_popup %}data-modal-form data-modal-size="sm"{% endif %} class="inline-flex items-center h-9 px-4 rounded-md border border-rose-500/35 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold">Delete Unit</a>
+  <div class="flex items-center gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Close</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Back</a>
+    {% endif %}
+    <a href="{% url 'core:billing_unit_edit' unit.pk %}?next={{ next_url|urlencode }}" {% if is_modal_popup %}data-modal-form data-modal-size="lg"{% endif %} class="inline-flex items-center h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold shadow-sm">Edit Billing Unit</a>
+  </div>
+</div>

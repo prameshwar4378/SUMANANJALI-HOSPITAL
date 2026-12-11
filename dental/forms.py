@@ -123,3 +123,9 @@ class DentalAttachmentForm(StyledModelForm):
     class Meta:
         model = DentalAttachment
         fields = ["attachment_type", "title", "file", "notes"]
+
+
+class DentalAttachmentEditForm(StyledModelForm):
+    class Meta:
+        model = DentalAttachment
+        fields = ["attachment_type", "title", "notes"]

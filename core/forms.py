@@ -87,3 +87,16 @@ class StyledModelForm(TailwindStyledFormMixin, forms.ModelForm):
 
 class StyledForm(TailwindStyledFormMixin, forms.Form):
     """Base Form with consistent Tailwind styling."""
+
+
+def attach_quick_add(field, url, label, *, size="lg", unit_selector=None):
+    """Configure inline '+ Add New ...' nested modal attributes on an important choice field."""
+    if field is None or not url:
+        return
+    field.widget.attrs["data-quick-add-url"] = url
+    field.widget.attrs["data-quick-add-label"] = label
+    field.widget.attrs["data-quick-add-size"] = size
+    if unit_selector:
+        field.widget.attrs["data-quick-add-unit-selector"] = unit_selector
+    else:
+        field.widget.attrs.pop("data-quick-add-unit-selector", None)

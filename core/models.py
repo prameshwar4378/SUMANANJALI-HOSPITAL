@@ -153,7 +153,11 @@ class BillingUnit(TimeStampedModel):
         MEDICAL = "MEDICAL", "Medical / Pharmacy"
         OPTICAL = "OPTICAL", "Opticals"
 
-    code = models.CharField(max_length=20, choices=Code.choices, unique=True)
+    code = models.CharField(
+        max_length=20,
+        unique=True,
+        help_text="Unique uppercase unit code (e.g., DENTAL, EYE, MEDICAL, OPTICAL, or custom code).",
+    )
     name = models.CharField(max_length=120)
     billing_title = models.CharField(
         max_length=180,

@@ -1,7 +1,9 @@
+from decimal import Decimal
 from django import forms
 from django.utils import timezone
 
 from accounts.models import User
+from billing.models import ServiceItem
 from core.forms import StyledForm, StyledModelForm
 from core.models import BillingUnit
 from patients.models import Patient
@@ -82,12 +84,84 @@ def get_unit_doctors_map(units_qs, user=None) -> dict:
     return mapping
 
 
+def get_opd_fee_defaults_map(units_qs, user=None) -> dict:
+    """Return doctor consultation fees and unit CONSULTATION tariff defaults for dynamic prefill."""
+    docs = list(get_clinical_doctors_queryset(user=user))
+    doctor_fees = {str(doc.pk): str((doc.consultation_fee or Decimal("0.00")).quantize(Decimal("0.01"))) for doc in docs}
+    unit_ids = [u.pk for u in units_qs]
+    unit_services = {}
+    for srv in (
+        ServiceItem.objects.filter(
+            billing_unit_id__in=unit_ids,
+            category=ServiceItem.Category.CONSULTATION,
+            is_active=True,
+        )
+        .select_related("billing_unit")
+        .order_by("id")
+    ):
+        uid = str(srv.billing_unit_id)
+        if uid not in unit_services:
+            unit_services[uid] = {
+                "id": str(srv.pk),
+                "name": srv.name,
+                "price": str((srv.default_price or Decimal("0.00")).quantize(Decimal("0.01"))),
+                "tax": str((srv.tax_percent or Decimal("0.00")).quantize(Decimal("0.01"))),
+            }
+    return {"doctor_fees": doctor_fees, "unit_consult_services": unit_services}
+
+
+def resolve_consult_defaults(unit_or_id, doctor_or_id):
+    """Resolve initial (fee, description) from doctor fee -> active CONSULTATION catalog item -> unit fallback."""
+    unit_id = _resolve_unit_id(unit_or_id)
+    doc_id = _resolve_unit_id(doctor_or_id)
+    unit_obj = unit_or_id if hasattr(unit_or_id, "pk") else (
+        BillingUnit.objects.filter(pk=unit_id).first() if unit_id else None
+    )
+    doc_obj = doctor_or_id if hasattr(doctor_or_id, "pk") else (
+        User.objects.filter(pk=doc_id).first() if doc_id else None
+    )
+    consult_srv = (
+        ServiceItem.objects.filter(
+            billing_unit_id=unit_id,
+            category=ServiceItem.Category.CONSULTATION,
+            is_active=True,
+        ).first()
+        if unit_id
+        else None
+    )
+    doc_fee = (doc_obj.consultation_fee or Decimal("0.00")) if doc_obj else Decimal("0.00")
+    srv_fee = (consult_srv.default_price or Decimal("0.00")) if consult_srv else Decimal("0.00")
+    fee = (doc_fee if doc_fee > Decimal("0.00") else srv_fee).quantize(Decimal("0.01"))
+    if consult_srv:
+        label = f"{consult_srv.name} ({doc_obj.display_name})" if doc_obj else consult_srv.name
+    elif unit_obj and doc_obj:
+        label = f"{unit_obj.name} OPD Consultation ({doc_obj.display_name})"
+    elif unit_obj:
+        label = f"{unit_obj.name} OPD Consultation"
+    else:
+        label = "OPD Consultation Fee"
+    return fee, label[:180]
+
+
 class AppointmentBookForm(StyledModelForm):
     """Book or walk-in register a patient appointment with slot conflict protection."""
 
     allow_override = forms.BooleanField(
         required=False,
         label="Override slot conflict (Emergency / Reception priority)",
+    )
+    consult_fee = forms.DecimalField(
+        required=False,
+        min_value=Decimal("0.00"),
+        max_digits=10,
+        decimal_places=2,
+        label="OPD Consultation Charge (₹)",
+        widget=forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+    )
+    consult_description = forms.CharField(
+        required=False,
+        max_length=180,
+        label="OPD Charge Label",
     )
 
     class Meta:
@@ -137,6 +211,13 @@ class AppointmentBookForm(StyledModelForm):
                 default_doc = get_default_doctor_for_unit(chosen_unit, user=user)
                 if default_doc:
                     self.initial["doctor"] = default_doc.pk
+
+            chosen_doc = self.initial.get("doctor") or (
+                getattr(self.instance, "doctor", None) if self.instance and self.instance.pk else None
+            )
+            init_fee, init_label = resolve_consult_defaults(chosen_unit, chosen_doc)
+            self.initial.setdefault("consult_fee", init_fee)
+            self.initial.setdefault("consult_description", init_label)
 
     def clean(self):
         cleaned = super().clean()
@@ -198,6 +279,32 @@ class AppointmentBookForm(StyledModelForm):
         return cleaned
 
 
+class AppointmentEditForm(StyledModelForm):
+    """Edit non-slot visit metadata (doctor, visit type, source, complaint) cleanly."""
+
+    class Meta:
+        model = Appointment
+        fields = ["doctor", "appointment_type", "source", "chief_reason"]
+        widgets = {
+            "chief_reason": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+        unit = self.instance.billing_unit if self.instance and self.instance.pk else None
+        self.fields["doctor"].queryset = get_clinical_doctors_queryset(user=user, unit=unit)
+
+    def clean_doctor(self):
+        doctor = self.cleaned_data.get("doctor")
+        if doctor and self.instance and self.instance.billing_unit_id:
+            if not doctor.can_access_unit(self.instance.billing_unit):
+                raise forms.ValidationError(
+                    f"{doctor.display_name} is not assigned to {self.instance.billing_unit.name}."
+                )
+        return doctor
+
+
 class DoctorScheduleForm(StyledModelForm):
     class Meta:
         model = DoctorSchedule
@@ -217,6 +324,7 @@ class DoctorScheduleForm(StyledModelForm):
         }
 
     def __init__(self, *args, user=None, **kwargs):
+        self.user = user
         super().__init__(*args, **kwargs)
         unit_qs = (
             user.accessible_billing_units().filter(is_clinical=True)
@@ -225,7 +333,7 @@ class DoctorScheduleForm(StyledModelForm):
         )
         self.fields["billing_unit"].queryset = unit_qs
         self.fields["doctor"].queryset = get_clinical_doctors_queryset(user=user)
-        if not self.is_bound:
+        if not self.is_bound and not (self.instance and self.instance.pk):
             first_unit = unit_qs.first()
             if first_unit and not self.initial.get("billing_unit"):
                 self.initial["billing_unit"] = first_unit.pk
@@ -233,6 +341,16 @@ class DoctorScheduleForm(StyledModelForm):
                 default_doc = get_default_doctor_for_unit(first_unit, user=user)
                 if default_doc:
                     self.initial["doctor"] = default_doc.pk
+
+    def clean(self):
+        cleaned = super().clean()
+        billing_unit = cleaned.get("billing_unit")
+        if self.user and billing_unit and not self.user.can_access_unit(billing_unit):
+            raise forms.ValidationError(f"You do not have access to {billing_unit.name}.")
+        dur = cleaned.get("slot_duration_minutes")
+        if dur is not None and dur < 5:
+            self.add_error("slot_duration_minutes", "Slot duration must be at least 5 minutes.")
+        return cleaned
 
 
 class DoctorBlockoutForm(StyledModelForm):
@@ -263,6 +381,21 @@ class FollowUpPlanForm(StyledModelForm):
         }
 
 
+class FollowUpEditForm(StyledModelForm):
+    class Meta:
+        model = FollowUpPlan
+        fields = ["doctor", "recommended_date", "purpose", "notes", "status"]
+        widgets = {
+            "recommended_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        unit = self.instance.billing_unit if self.instance and self.instance.pk else None
+        self.fields["doctor"].queryset = get_clinical_doctors_queryset(user=user, unit=unit)
+
+
 class ReminderLogForm(StyledModelForm):
     class Meta:
         model = AppointmentReminderLog
@@ -291,11 +424,11 @@ class QuickWalkInTokenForm(StyledForm):
     age_years = forms.IntegerField(required=False, min_value=0, max_value=120, label="Age (Yrs)")
     billing_unit = forms.ModelChoiceField(
         queryset=BillingUnit.objects.none(),
-        label="Hospital Department *",
+        label="Hospital Department",
     )
     doctor = forms.ModelChoiceField(
         queryset=User.objects.none(),
-        label="Consulting Doctor *",
+        label="Consulting Doctor",
     )
     chief_reason = forms.CharField(
         max_length=255,
@@ -306,6 +439,19 @@ class QuickWalkInTokenForm(StyledForm):
         required=False,
         initial=True,
         label="Queue Consultation Fee to Billing Desk",
+    )
+    consult_fee = forms.DecimalField(
+        required=False,
+        min_value=Decimal("0.00"),
+        max_digits=10,
+        decimal_places=2,
+        label="OPD Charge (₹)",
+        widget=forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+    )
+    consult_description = forms.CharField(
+        required=False,
+        max_length=180,
+        label="OPD Charge Label",
     )
 
     def __init__(self, *args, user=None, **kwargs):
@@ -328,6 +474,9 @@ class QuickWalkInTokenForm(StyledForm):
                     doc = get_default_doctor_for_unit(unit_pk, user=user)
                     if doc:
                         self.initial["doctor"] = doc.pk
+            init_fee, init_label = resolve_consult_defaults(chosen_unit, self.initial.get("doctor"))
+            self.initial.setdefault("consult_fee", init_fee)
+            self.initial.setdefault("consult_description", init_label)
 
     def clean(self):
         cleaned = super().clean()

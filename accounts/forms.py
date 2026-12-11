@@ -30,12 +30,16 @@ class DynamicRoleForm(StyledModelForm):
         fields = ["name", "description", "default_units", "is_active"]
 
     def __init__(self, *args, **kwargs):
+        initial_features = kwargs.pop("initial_features", None)
         super().__init__(*args, **kwargs)
-        self.selected_features = set(
-            self.data.getlist("features")
-            if self.is_bound
-            else (self.instance.features if self.instance and self.instance.pk else [])
-        )
+        if self.is_bound:
+            self.selected_features = set(self.data.getlist("features"))
+        elif self.instance and self.instance.pk:
+            self.selected_features = set(self.instance.features or [])
+        elif initial_features:
+            self.selected_features = set(initial_features)
+        else:
+            self.selected_features = set()
 
     def save(self, commit=True):
         role_obj = super().save(commit=False)
@@ -63,6 +67,7 @@ class _BaseUserAccessForm(StyledModelForm):
 
     def __init__(self, *args, **kwargs):
         self.acting_user = kwargs.pop("acting_user", None)
+        initial_features = kwargs.pop("initial_features", None)
         super().__init__(*args, **kwargs)
         self.fields["custom_role"].queryset = DynamicRole.objects.filter(is_active=True)
         self.fields["custom_role"].required = False
@@ -77,6 +82,8 @@ class _BaseUserAccessForm(StyledModelForm):
             self.selected_features = set(self._get_posted_features())
         elif self.instance and self.instance.pk:
             self.selected_features = self.instance.active_feature_set()
+        elif initial_features:
+            self.selected_features = set(initial_features)
         else:
             self.selected_features = set()
 

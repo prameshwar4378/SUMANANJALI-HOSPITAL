@@ -1,17 +1,27 @@
+{% load ui_tags %}
 <div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
-  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
-    <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">+</span>
-    <span>{% if is_create %}Create User & Assign Feature Access{% else %}Edit User Access: {{ staff_obj.display_name }}{% endif %}</span>
-  </h3>
+  <div>
+    <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+      <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">+</span>
+      <span>{% if is_create %}{% if is_doctor_preset %}Add New Consulting Doctor{% else %}Create User &amp; Assign Feature Access{% endif %}{% else %}Edit User Access: {{ staff_obj.display_name }}{% endif %}</span>
+    </h3>
+    {% if is_inline %}
+      <p class="text-[11px] text-muted-foreground mt-0.5">Save here — this popup closes automatically and selects the new doctor in the form behind.</p>
+    {% endif %}
+  </div>
   {% if is_modal_popup %}
-    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close">✕</button>
+    <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close">✕</button>
   {% else %}
     <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
   {% endif %}
 </div>
 
-<form method="post" action="{% if is_create %}{% url 'accounts:staff_create' %}{% else %}{% url 'accounts:staff_edit' staff_obj.pk %}{% endif %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+<form method="post" action="{% if is_create %}{% url 'accounts:staff_create' %}{% if is_inline %}?inline=1{% if is_doctor_preset %}&doctor=1{% endif %}{% if preset_unit_id %}&unit={{ preset_unit_id }}{% endif %}{% endif %}{% else %}{% url 'accounts:staff_edit' staff_obj.pk %}{% endif %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
   {% csrf_token %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  {% if is_inline %}<input type="hidden" name="inline" value="1">{% endif %}
+  {% if is_doctor_preset %}<input type="hidden" name="doctor_preset" value="1">{% endif %}
+  {% if preset_unit_id %}<input type="hidden" name="preset_unit" value="{{ preset_unit_id }}">{% endif %}
   <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
     {% if form.non_field_errors %}
       <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600">{{ form.non_field_errors|join:", " }}</div>
@@ -22,11 +32,20 @@
         {% if field.name == 'assigned_units' %}
           <div class="sm:col-span-2 lg:col-span-3 space-y-1.5">
             <label class="block text-xs font-semibold">{{ field.label }}</label>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg border border-border bg-muted/20 text-xs">
-              {% for checkbox in field %}
-                <label class="flex items-center gap-2 cursor-pointer">{{ checkbox.tag }} <span>{{ checkbox.choice_label }}</span></label>
-              {% endfor %}
-            </div>
+            {% if field.field.queryset.exists %}
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg border border-border bg-muted/20 text-xs">
+                {% for checkbox in field %}
+                  <label class="flex items-center gap-2 cursor-pointer">{{ checkbox.tag }} <span>{{ checkbox.choice_label }}</span></label>
+                {% endfor %}
+              </div>
+            {% else %}
+              <div class="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+                <span>No active Billing Units available yet. Staff need at least one hospital unit assigned to open department queues &amp; billing.</span>
+                {% if request.user|has_feature:'admin.billing_units' %}
+                  <a href="{% url 'core:settings' %}?tab=units" class="font-bold underline shrink-0">Setup Units →</a>
+                {% endif %}
+              </div>
+            {% endif %}
           </div>
         {% else %}
           {% include "components/_form_field.html" with field=field %}
@@ -41,18 +60,25 @@
 
   <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
     {% if is_modal_popup %}
-      <button type="button" onclick="FormModal.close()" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4 cursor-pointer">Cancel</button>
+      <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4 cursor-pointer">Cancel</button>
     {% else %}
       <a href="{{ cancel_url }}" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4">Cancel</a>
     {% endif %}
-    <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 cursor-pointer shadow-sm">Save User & Permissions</button>
+    <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 cursor-pointer shadow-sm">{% if is_doctor_preset %}Save &amp; Select Doctor{% else %}Save User &amp; Permissions{% endif %}</button>
   </div>
 </form>
 
 <script data-modal-script>
 (function () {
-  const root = document.getElementById('globalFormModalDialog') || document;
+  const nestedRoot = document.getElementById('nestedFormModalDialog');
+  const globalRoot = document.getElementById('globalFormModalDialog');
+  const root =
+    (nestedRoot && nestedRoot.querySelector('form[action*="staff/"]')) ||
+    (globalRoot && globalRoot.querySelector('form[action*="staff/"]')) ||
+    document;
   const presets = {{ role_presets_json|safe }};
+  const isDoctorPreset = {{ is_doctor_preset|yesno:"true,false" }};
+  const presetUnitId = "{{ preset_unit_id|default:''|escapejs }}";
   const roleSelect = root.querySelector('#id_custom_role');
   const overrideCb = root.querySelector('#id_override_role_features');
 
@@ -61,16 +87,32 @@
     if (!p) return;
     const featSet = new Set(p.features || []);
     const unitSet = new Set(p.unit_ids || []);
+    if (isDoctorPreset) {
+      featSet.add('appointments.is_doctor');
+      if (presetUnitId) unitSet.add(presetUnitId);
+    }
     root.querySelectorAll('.feature-cb').forEach(cb => {
       cb.checked = featSet.has(cb.value);
     });
     root.querySelectorAll('input[name="assigned_units"]').forEach(ub => {
       ub.checked = unitSet.has(String(ub.value));
     });
-    if (overrideCb) overrideCb.checked = false;
+    if (overrideCb) {
+      const presetHasDoctor = Array.isArray(p.features) && p.features.includes('appointments.is_doctor');
+      overrideCb.checked = isDoctorPreset && !presetHasDoctor;
+    }
   }
 
   if (roleSelect) {
+    roleSelect.addEventListener('searchable-select:quick-added', (e) => {
+      const rec = e.detail && e.detail.record;
+      if (rec && rec.id != null) {
+        presets[String(rec.id)] = {
+          features: rec.features || [],
+          unit_ids: rec.unit_ids || [],
+        };
+      }
+    });
     roleSelect.addEventListener('change', () => {
       if (roleSelect.value) applyRolePreset(roleSelect.value);
     });

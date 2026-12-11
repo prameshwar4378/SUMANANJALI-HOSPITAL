@@ -1,0 +1,419 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}WhatsApp Bridge & Messaging Settings — {{ hospital_name }}{% endblock %}
+{% block page_title %}WhatsApp Bridge, QR Login & Messaging Settings{% endblock %}
+
+{% block content %}
+<!-- Header Summary Strip -->
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">Link Sumanajali Hospital's WhatsApp account via QR code, choose Automatic / Manual / Both delivery modes, and customize transaction message templates.</p>
+  <div class="flex items-center gap-2">
+    <a href="{% url 'notifications:logs' %}" class="inline-flex items-center rounded-md text-xs font-semibold border border-input bg-background hover:bg-muted h-9 px-3.5">
+      View Audit Logs ({{ logs_count }})
+    </a>
+  </div>
+</div>
+
+<!-- Top KPI Cards -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Bridge Status</div>
+    <div id="kpiBridgeState" class="text-lg font-extrabold mt-1 {% if health.status == 'READY' %}text-emerald-600{% elif health.status == 'QR_READY' %}text-amber-600{% else %}text-rose-600{% endif %}">
+      {{ health.status|default:"OFFLINE" }}
+    </div>
+    <div id="kpiBridgeMeta" class="text-[11px] text-muted-foreground mt-0.5 truncate">{{ health.endpoint|default:config.bridge_endpoint }}</div>
+  </div>
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Active Mode</div>
+    <div class="text-lg font-extrabold text-primary mt-1">{{ config.get_dispatch_mode_display|truncatechars:22 }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">Provider: {{ config.get_provider_display|truncatechars:26 }}</div>
+  </div>
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-600">Delivered</div>
+    <div class="text-2xl font-extrabold text-emerald-600 mt-1">{{ sent_count }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">Total logged dispatches: {{ logs_count }}</div>
+  </div>
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-rose-600">Failed</div>
+    <div class="text-2xl font-extrabold text-rose-600 mt-1">{{ failed_count }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">Inspect & retry inside Logs</div>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+  <!-- LEFT: QR Login Console + Live Test Send -->
+  <div class="xl:col-span-5 space-y-4">
+    <div class="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-border bg-[#075E54] text-white flex items-center justify-between gap-2">
+        <div class="font-bold text-xs flex items-center gap-2">
+          <span>WhatsApp Web QR Login Console</span>
+        </div>
+        <button type="button" onclick="pollWaBridgeHealth()" class="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-[11px] font-semibold cursor-pointer">Refresh Status</button>
+      </div>
+
+      <div class="p-4 space-y-3 text-xs">
+        <div id="qrStatusBanner" class="rounded-lg border p-3 text-xs">
+          {% if health.status == 'READY' %}
+            <span class="font-bold text-emerald-600">Connected & Active</span> — {{ health.connectedName|default:"WhatsApp Account" }} ({{ health.connectedPhone|default:"" }})
+          {% elif health.status == 'QR_READY' %}
+            <span class="font-bold text-amber-600">QR Code Ready</span> — Open WhatsApp on your phone → Linked Devices → Link a Device.
+          {% elif health.status == 'INITIALIZING' or health.status == 'AUTHENTICATING' %}
+            <span class="font-bold text-blue-600">{{ health.status }}</span> — Launching local WhatsApp Web session...
+          {% else %}
+            <span class="font-bold text-rose-600">Bridge Offline</span> — Launch <code class="px-1 py-0.5 rounded bg-muted">start_whatsapp_bridge.bat</code> on this server/PC.
+          {% endif %}
+        </div>
+
+        <!-- Dynamic QR / Linked Device Area -->
+        <div id="waQrStage" class="border border-dashed border-border rounded-xl p-5 flex flex-col items-center justify-center text-center min-h-[240px] bg-muted/20">
+          <div id="waQrConnectedBox" class="{% if health.status != 'READY' %}hidden{% endif %} space-y-2">
+            <div class="w-14 h-14 mx-auto rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center text-2xl font-extrabold">✓</div>
+            <div class="text-sm font-bold text-emerald-700 dark:text-emerald-300" id="waConnectedAccountName">{{ health.connectedName|default:"WhatsApp Linked" }}</div>
+            <div class="font-mono text-xs text-muted-foreground" id="waConnectedPhone">{{ health.connectedPhone|default:"" }}</div>
+            <p class="text-[11px] text-muted-foreground max-w-xs">Messages dispatched automatically or via manual buttons will send from this linked number.</p>
+          </div>
+
+          <div id="waQrImageBox" class="{% if health.status != 'QR_READY' %}hidden{% endif %} space-y-2.5">
+            <img id="waQrImg" src="{% if health.status == 'QR_READY' %}{% url 'notifications:bridge_qr_image' %}{% endif %}" alt="Scan WhatsApp QR" class="w-52 h-52 mx-auto rounded-lg border border-border bg-white p-2 shadow-sm object-contain" />
+            <p class="text-[11px] text-muted-foreground">QR refreshes automatically while waiting to pair.</p>
+          </div>
+
+          <div id="waQrOfflineBox" class="{% if health.status == 'READY' or health.status == 'QR_READY' %}hidden{% endif %} space-y-2 max-w-sm">
+            <div class="text-sm font-bold text-foreground" id="waOfflineTitle">
+              {% if health.status == 'INITIALIZING' or health.status == 'AUTHENTICATING' %}Bridge Starting Up...{% else %}Local WhatsApp Bridge Is Not Running{% endif %}
+            </div>
+            <p class="text-[11px] text-muted-foreground leading-relaxed" id="waOfflineHint">
+              Double-click <code class="px-1.5 py-0.5 rounded bg-muted font-mono text-foreground">start_whatsapp_bridge.bat</code> in your Sumanajali Hospital folder, then click <strong>Refresh Status</strong>. Or use <strong>Simulator / Manual wa.me Link</strong> provider while offline.
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="triggerBridgeLifecycle('restart')" class="h-8 px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer">
+            Restart Bridge
+          </button>
+          <button type="button" onclick="openUnlinkConfirmModal()" class="h-8 px-3 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer">
+            Unlink / Switch Account
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Test Send Card -->
+    <div class="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3 text-xs">
+      <h3 class="text-sm font-bold text-foreground">Send Live Test WhatsApp</h3>
+      <div id="waTestAlert" class="hidden rounded-lg border p-2.5 text-xs font-medium"></div>
+      <div>
+        <label for="testPhoneInput" class="block text-[11px] font-semibold text-muted-foreground mb-1">Test Mobile Number</label>
+        <input id="testPhoneInput" type="text" placeholder="e.g. 7776824564" class="w-full h-9 px-3 rounded-md border border-input bg-background text-xs font-mono" />
+      </div>
+      <div>
+        <label for="testMessageInput" class="block text-[11px] font-semibold text-muted-foreground mb-1">Custom Test Message (optional)</label>
+        <textarea id="testMessageInput" rows="3" placeholder="Leave blank for standard Sumanajali Hospital test message..." class="w-full p-2.5 rounded-md border border-input bg-background text-xs"></textarea>
+      </div>
+      <div class="flex justify-end">
+        <button type="button" id="waTestSendBtn" onclick="sendTestWhatsApp()" class="h-9 px-4 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm cursor-pointer">
+          Send Test Message
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Global Dispatch Mode & Gateway Config Form -->
+  <div class="xl:col-span-7">
+    <form method="post" class="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+      {% csrf_token %}
+      <div class="px-4 py-3 border-b border-border bg-muted/20 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-foreground">Global Automation & Gateway Configuration</h3>
+          <p class="text-[11px] text-muted-foreground">Controls default Automatic / Manual / Both / Off behavior across Dental, Eye, Medical, Opticals & Billing.</p>
+        </div>
+      </div>
+
+      <div class="p-4 space-y-3.5 text-xs">
+        {% if form.non_field_errors %}
+          <div class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-rose-600">{{ form.non_field_errors|join:", " }}</div>
+        {% endif %}
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {% for field in form %}
+            <div class="{% if field.name in 'is_enabled,notify_emergency_contact' %}sm:col-span-2 flex items-start gap-2.5 p-3 rounded-lg border border-border bg-muted/15{% endif %}">
+              {% if field.name in 'is_enabled,notify_emergency_contact' %}
+                <div class="pt-0.5">{{ field }}</div>
+                <div>
+                  <label for="{{ field.id_for_label }}" class="font-bold text-foreground cursor-pointer">{{ field.label }}</label>
+                  {% if field.help_text %}<div class="text-[11px] text-muted-foreground mt-0.5">{{ field.help_text }}</div>{% endif %}
+                </div>
+              {% else %}
+                <label for="{{ field.id_for_label }}" class="block text-[11px] font-semibold text-foreground mb-1">{{ field.label }}</label>
+                {{ field }}
+                {% if field.help_text %}<div class="text-[10px] text-muted-foreground mt-1">{{ field.help_text }}</div>{% endif %}
+              {% endif %}
+              {% if field.errors %}<div class="text-[11px] text-rose-600 mt-1">{{ field.errors|join:", " }}</div>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="px-4 py-3 border-t border-border bg-muted/20 flex items-center justify-end">
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold shadow-sm cursor-pointer">
+          Save Global Settings
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Editable Message Templates & Per-Transaction Overrides -->
+<div class="space-y-3 pt-2">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="text-base font-bold text-foreground">Per-Transaction Automation & Message Format Templates</h2>
+      <p class="text-xs text-muted-foreground">Customize the WhatsApp SMS wording and optionally override Automatic / Manual / Disabled per clinical or billing event.</p>
+    </div>
+  </div>
+
+  <div id="tplGlobalAlert" class="hidden rounded-lg border p-3 text-xs font-medium"></div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    {% for tpl in templates_list %}
+    <div id="tplCard-{{ tpl.pk }}" class="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col">
+      <div class="px-4 py-3 border-b border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="font-bold text-sm text-foreground truncate">{{ tpl.title }}</div>
+          <div class="text-[11px] text-muted-foreground">{{ tpl.description }}</div>
+        </div>
+        <span class="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono text-[10px] font-bold shrink-0">{{ tpl.event_key }}</span>
+      </div>
+
+      <div class="p-4 space-y-3 text-xs flex-1 flex flex-col">
+        <div id="tplFeedback-{{ tpl.pk }}" class="hidden rounded-md border p-2 text-[11px] font-medium"></div>
+
+        <div>
+          <label class="block text-[11px] font-semibold text-muted-foreground mb-1">Per-Event Delivery Mode</label>
+          <select id="tplMode-{{ tpl.pk }}" class="w-full h-9 px-2.5 rounded-md border border-input bg-background text-xs">
+            {% for val, lbl in tpl.DELIVERY_MODE_CHOICES %}
+              <option value="{{ val }}" {% if tpl.delivery_mode == val %}selected{% endif %}>{{ lbl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="flex-1 flex flex-col">
+          <label class="block text-[11px] font-semibold text-muted-foreground mb-1">Message Template Body</label>
+          <textarea id="tplBody-{{ tpl.pk }}" rows="7" class="w-full p-2.5 rounded-lg border border-input bg-background text-xs font-mono leading-relaxed flex-1">{{ tpl.body_template }}</textarea>
+        </div>
+
+        <div class="rounded-lg border border-border bg-muted/20 p-2.5">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Available Variables</div>
+          <div class="font-mono text-[11px] text-primary break-words">{{ tpl.available_variables }}</div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="openResetTplModal({{ tpl.pk }}, '{{ tpl.title|escapejs }}')" class="h-8 px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">
+            Reset Default
+          </button>
+          <button type="button" onclick="saveTemplate({{ tpl.pk }})" class="h-8 px-4 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold shadow-sm cursor-pointer">
+            Save Template
+          </button>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Confirm Unlink Modal (No window.confirm) -->
+<div id="waUnlinkConfirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+  <div class="w-full max-w-md rounded-xl border border-border bg-card text-foreground shadow-2xl p-5 space-y-4 text-xs">
+    <div class="text-sm font-bold text-rose-600">Unlink Linked WhatsApp Account?</div>
+    <p class="text-muted-foreground leading-relaxed">This signs out the currently linked hospital WhatsApp device and clears local session authentication so you can scan a new QR code.</p>
+    <div class="flex justify-end gap-2">
+      <button type="button" onclick="closeModal('waUnlinkConfirmModal')" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted font-medium cursor-pointer">Cancel</button>
+      <button type="button" onclick="confirmUnlinkBridge()" class="h-9 px-4 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer">Yes, Unlink Device</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Template Reset Modal -->
+<div id="waResetTplModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+  <div class="w-full max-w-md rounded-xl border border-border bg-card text-foreground shadow-2xl p-5 space-y-4 text-xs">
+    <div class="text-sm font-bold text-foreground">Restore Default Template?</div>
+    <p id="waResetTplText" class="text-muted-foreground leading-relaxed">Restore the factory default message text and 'Use Global Setting' mode?</p>
+    <div class="flex justify-end gap-2">
+      <button type="button" onclick="closeModal('waResetTplModal')" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted font-medium cursor-pointer">Cancel</button>
+      <button type="button" onclick="confirmResetTemplate()" class="h-9 px-4 rounded-md bg-primary text-primary-foreground font-semibold cursor-pointer">Restore Default</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const CSRF_TOKEN = '{{ csrf_token }}';
+  let _resetTplId = null;
+
+  window.openUnlinkConfirmModal = function () {
+    openModal('waUnlinkConfirmModal');
+  };
+
+  window.openResetTplModal = function (id, title) {
+    _resetTplId = id;
+    const p = document.getElementById('waResetTplText');
+    if (p) p.textContent = `Restore factory default text and delivery mode for "${title}"?`;
+    openModal('waResetTplModal');
+  };
+
+  function showTplFeedback(id, ok, msg) {
+    const el = document.getElementById(`tplFeedback-${id}`);
+    if (!el) return;
+    el.className = 'rounded-md border p-2 text-[11px] font-medium';
+    el.classList.add(
+      ok ? 'border-emerald-500/40' : 'border-rose-500/40',
+      ok ? 'bg-emerald-500/10' : 'bg-rose-500/10',
+      ok ? 'text-emerald-700' : 'text-rose-700'
+    );
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+
+  window.pollWaBridgeHealth = async function () {
+    try {
+      const resp = await fetch("{% url 'notifications:bridge_health_api' %}");
+      const data = await resp.json();
+      const status = data.status || 'OFFLINE';
+
+      const kpiState = document.getElementById('kpiBridgeState');
+      if (kpiState) {
+        kpiState.textContent = status;
+        kpiState.className = 'text-lg font-extrabold mt-1 ' + (
+          status === 'READY' ? 'text-emerald-600' : (status === 'QR_READY' ? 'text-amber-600' : 'text-rose-600')
+        );
+      }
+
+      const banner = document.getElementById('qrStatusBanner');
+      const connBox = document.getElementById('waQrConnectedBox');
+      const qrBox = document.getElementById('waQrImageBox');
+      const offBox = document.getElementById('waQrOfflineBox');
+      const qrImg = document.getElementById('waQrImg');
+
+      connBox.classList.add('hidden');
+      qrBox.classList.add('hidden');
+      offBox.classList.add('hidden');
+
+      if (status === 'READY') {
+        connBox.classList.remove('hidden');
+        document.getElementById('waConnectedAccountName').textContent = data.connectedName || 'WhatsApp Connected';
+        document.getElementById('waConnectedPhone').textContent = data.connectedPhone || '';
+        banner.innerHTML = `<span class="font-bold text-emerald-600">Connected & Active</span> — ${data.connectedName || 'WhatsApp'} (${data.connectedPhone || ''})`;
+      } else if (status === 'QR_READY') {
+        qrBox.classList.remove('hidden');
+        qrImg.src = data.qrDataUrl || ("{% url 'notifications:bridge_qr_image' %}?t=" + Date.now());
+        banner.innerHTML = `<span class="font-bold text-amber-600">QR Code Ready</span> — Open WhatsApp on your phone → Linked Devices → Scan QR.`;
+      } else {
+        offBox.classList.remove('hidden');
+        document.getElementById('waOfflineTitle').textContent = status === 'INITIALIZING' ? 'Bridge Initializing...' : 'Local WhatsApp Bridge Is Not Running';
+        banner.innerHTML = `<span class="font-bold text-rose-600">${status}</span> — ${data.error || 'Launch start_whatsapp_bridge.bat on this PC/server.'}`;
+      }
+    } catch (e) {}
+  };
+
+  setInterval(pollWaBridgeHealth, 5000);
+
+  window.triggerBridgeLifecycle = async function (action) {
+    try {
+      const resp = await fetch("{% url 'notifications:bridge_action_api' %}", {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({ action }),
+      });
+      const data = await resp.json();
+      const banner = document.getElementById('qrStatusBanner');
+      if (banner) banner.textContent = data.message || data.error || 'Action triggered.';
+      setTimeout(pollWaBridgeHealth, 1200);
+    } catch (e) {}
+  };
+
+  window.confirmUnlinkBridge = async function () {
+    closeModal('waUnlinkConfirmModal');
+    await triggerBridgeLifecycle('unlink');
+  };
+
+  window.sendTestWhatsApp = async function () {
+    const btn = document.getElementById('waTestSendBtn');
+    const alertBox = document.getElementById('waTestAlert');
+    const phone = document.getElementById('testPhoneInput').value.trim();
+    const message = document.getElementById('testMessageInput').value.trim();
+
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+    alertBox.className = 'rounded-lg border p-2.5 text-xs font-medium border-blue-500/40 bg-blue-500/10 text-blue-700';
+    alertBox.textContent = 'Sending test message...';
+    alertBox.classList.remove('hidden');
+
+    try {
+      const resp = await fetch("{% url 'notifications:api_test_send' %}", {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({ phone, message }),
+      });
+      const data = await resp.json();
+      alertBox.className = 'rounded-lg border p-2.5 text-xs font-medium ' + (
+        data.success
+          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+          : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+      );
+      alertBox.textContent = data.message || data.error || 'Test completed.';
+    } catch (err) {
+      alertBox.className = 'rounded-lg border p-2.5 text-xs font-medium border-rose-500/40 bg-rose-500/10 text-rose-700';
+      alertBox.textContent = 'Network failure sending test message.';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Send Test Message';
+    }
+  };
+
+  window.saveTemplate = async function (pk) {
+    const mode = document.getElementById(`tplMode-${pk}`).value;
+    const body = document.getElementById(`tplBody-${pk}`).value;
+    try {
+      const resp = await fetch(`/notifications/api/templates/${pk}/save/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({ delivery_mode: mode, body_template: body }),
+      });
+      const data = await resp.json();
+      if (data.success) {
+        showTplFeedback(pk, true, data.message || 'Template saved.');
+      } else {
+        showTplFeedback(pk, false, 'Validation error saving template.');
+      }
+    } catch (e) {
+      showTplFeedback(pk, false, 'Network error saving template.');
+    }
+  };
+
+  window.confirmResetTemplate = async function () {
+    const pk = _resetTplId;
+    closeModal('waResetTplModal');
+    if (!pk) return;
+    try {
+      const resp = await fetch(`/notifications/api/templates/${pk}/reset/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+      });
+      const data = await resp.json();
+      if (data.success) {
+        document.getElementById(`tplMode-${pk}`).value = data.delivery_mode;
+        document.getElementById(`tplBody-${pk}`).value = data.body_template;
+        showTplFeedback(pk, true, data.message || 'Restored default template.');
+      } else {
+        showTplFeedback(pk, false, 'Could not reset template.');
+      }
+    } catch (e) {
+      showTplFeedback(pk, false, 'Network error resetting template.');
+    }
+  };
+})();
+</script>
+{% endblock %}

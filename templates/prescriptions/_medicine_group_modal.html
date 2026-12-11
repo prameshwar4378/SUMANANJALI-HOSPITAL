@@ -1,0 +1,132 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+      <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">{% if is_create %}+{% else %}✎{% endif %}</span>
+      <span>{% if is_create %}Create Medicine Package / Protocol Group{% else %}Edit Group — {{ grp.title }}{% endif %}</span>
+    </h3>
+    <p class="text-[11px] text-muted-foreground mt-0.5">Add multiple medicines or custom drug names under one package for 1-click prescribing.</p>
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{{ request.get_full_path }}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4 text-xs">
+    {% if rows_error %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 font-medium text-rose-600">{{ rows_error }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {% for field in form %}
+        <div class="{% if field.name == 'default_notes' %}sm:col-span-2{% endif %}">
+          {% include "components/_form_field.html" with field=field %}
+        </div>
+      {% endfor %}
+    </div>
+
+    <div class="space-y-2 border-t border-border pt-3">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-bold text-foreground">Medicines in This Package / Group</span>
+        <span class="text-[11px] text-muted-foreground">Pick from catalog dropdown OR type any custom medicine name</span>
+      </div>
+      <div id="groupMedRows" class="space-y-2">
+        {% for row in item_rows %}
+        <div class="group-med-row p-2.5 rounded-lg border border-border bg-muted/15 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+          <input type="hidden" name="med_item_id" value="{{ row.medicine_item_id }}">
+          <input type="text" name="med_name" value="{{ row.medicine_name }}" required placeholder="Search medicine or type custom *" class="sm:col-span-3 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <input type="text" name="med_dosage" value="{{ row.dosage }}" placeholder="Dosage (500 mg)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <input type="text" name="med_site" value="{{ row.site_or_eye }}" placeholder="Site / Eye" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <input type="text" name="med_frequency" value="{{ row.frequency }}" placeholder="Freq (1-0-1)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
+          <input type="text" name="med_duration" value="{{ row.duration }}" placeholder="5 Days" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <input type="text" name="med_instructions" value="{{ row.instructions }}" placeholder="Instructions" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <button type="button" data-remove-med-row class="sm:col-span-1 h-8 px-2 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 font-semibold cursor-pointer" title="Remove row">✕</button>
+        </div>
+        {% endfor %}
+      </div>
+      <button type="button" id="addGroupMedRowBtn" class="text-xs font-semibold text-primary hover:underline cursor-pointer">+ Add Medicine Row</button>
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">
+      {% if is_create %}Save Medicine Group{% else %}Save Group Changes{% endif %}
+    </button>
+  </div>
+</form>
+
+<script type="application/json" id="groupUnitCatalogMapData">{{ unit_catalog_map_json|safe }}</script>
+<script data-modal-script>
+(function () {
+  const modalRoot = document.getElementById('globalFormModalDialog');
+  const root = (modalRoot && modalRoot.querySelector('#groupMedRows')) ? modalRoot : document;
+  const rowsWrap = root.querySelector('#groupMedRows');
+  const unitSelect = root.querySelector('select[name="billing_unit"]');
+  const catalogDataEl = root.querySelector('#groupUnitCatalogMapData');
+  let map = {};
+  try { map = JSON.parse((catalogDataEl && catalogDataEl.textContent) || '{}'); } catch (e) {}
+
+  function activeCatalog() {
+    const uid = unitSelect ? String(unitSelect.value || '') : '';
+    return map[uid] || [];
+  }
+
+  function escVal(v) {
+    return String(v || '').replace(/"/g, '&quot;');
+  }
+
+  function buildRow(data) {
+    const div = document.createElement('div');
+    div.className = 'group-med-row p-2.5 rounded-lg border border-border bg-muted/15 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center';
+    div.innerHTML = `
+      <input type="hidden" name="med_item_id" value="${escVal(data.medicine_item_id || '')}">
+      <input type="text" name="med_name" value="${escVal(data.medicine_name || '')}" required placeholder="Search medicine or type custom *" class="sm:col-span-3 h-8 px-2 rounded border border-input bg-background text-xs" />
+      <input type="text" name="med_dosage" value="${escVal(data.dosage || '')}" placeholder="Dosage (500 mg)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+      <input type="text" name="med_site" value="${escVal(data.site_or_eye || '{{ default_site|escapejs }}')}" placeholder="Site / Eye" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+      <input type="text" name="med_frequency" value="${escVal(data.frequency || '1-0-1')}" placeholder="Freq (1-0-1)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
+      <input type="text" name="med_duration" value="${escVal(data.duration || '5 Days')}" placeholder="5 Days" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+      <input type="text" name="med_instructions" value="${escVal(data.instructions || '')}" placeholder="Instructions" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+      <button type="button" data-remove-med-row class="sm:col-span-1 h-8 px-2 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 font-semibold cursor-pointer" title="Remove row">✕</button>
+    `;
+    return div;
+  }
+
+  if (window.MedicineCombo && rowsWrap) {
+    const canQuickAddMed = {% if request.user|has_feature:'prescriptions.medicines' %}true{% else %}false{% endif %};
+    const ctrl = window.MedicineCombo.bindRxModal(root, {
+      catalog: activeCatalog(),
+      groups: [],
+      rowsContainerSelector: '#groupMedRows',
+      rowSelector: '.group-med-row',
+      addRowBtnSelector: '#addGroupMedRowBtn',
+      minRows: 1,
+      getQuickAddUrl: canQuickAddMed ? () => {
+        const uid = unitSelect ? String(unitSelect.value || '') : '';
+        return "{% url 'prescriptions:medicine_create' %}?inline=1" + (uid ? '&unit=' + encodeURIComponent(uid) : '');
+      } : null,
+      onQuickAdded: (rec) => {
+        if (rec && rec.unit_id != null) {
+          const k = String(rec.unit_id);
+          map[k] = map[k] || [];
+          if (!map[k].some((x) => String(x.id) === String(rec.id))) map[k].unshift(rec);
+        }
+      },
+      buildRow,
+    });
+    if (unitSelect) {
+      unitSelect.addEventListener('change', () => ctrl.setCatalog(activeCatalog()));
+    }
+  }
+})();
+</script>

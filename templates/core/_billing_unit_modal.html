@@ -1,43 +1,70 @@
 {% load ui_tags %}
 <div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
   <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
-    <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">⚙</span>
-    <span>Configure Billing Title: {{ unit.name }}</span>
+    <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">{% if is_create %}+{% else %}⚙{% endif %}</span>
+    <span>{% if is_create %}Add New Billing Unit{% else %}Edit Billing Unit: {{ unit.name }} ({{ unit.code }}){% endif %}</span>
   </h3>
   {% if is_modal_popup %}
-    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close">✕</button>
+    <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close">✕</button>
   {% else %}
     <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
   {% endif %}
 </div>
 
-<form method="post" action="{% url 'core:billing_unit_edit' unit.pk %}" enctype="multipart/form-data" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+<form
+  method="post"
+  action="{% if is_create %}{% url 'core:billing_unit_create' %}{% if is_inline %}?inline=1{% if clinical_preset %}&clinical=1{% endif %}{% if billing_preset %}&billing=1{% endif %}{% endif %}{% else %}{% url 'core:billing_unit_edit' unit.pk %}{% endif %}"
+  enctype="multipart/form-data"
+  {% if is_modal_popup %}data-ajax-modal-form{% endif %}
+>
   {% csrf_token %}
+  {% if is_inline %}<input type="hidden" name="inline" value="1">{% endif %}
+  {% if clinical_preset %}<input type="hidden" name="clinical_preset" value="1">{% endif %}
+  {% if billing_preset %}<input type="hidden" name="billing_preset" value="1">{% endif %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+
   <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
     {% if form.non_field_errors %}
       <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600">{{ form.non_field_errors|join:", " }}</div>
+    {% endif %}
+
+    {% if is_create and presets %}
+    <div class="rounded-xl border border-primary/25 bg-primary/5 p-3 space-y-2 text-xs">
+      <div class="font-bold text-foreground">Quick-Fill Standard Hospital Unit</div>
+      <div class="flex flex-wrap gap-1.5">
+        {% for p in presets %}
+          <button
+            type="button"
+            data-unit-preset="{{ p.code }}"
+            class="px-2.5 py-1 rounded-md border border-primary/30 bg-background hover:bg-primary hover:text-primary-foreground text-[11px] font-semibold text-primary transition-colors cursor-pointer"
+          >
+            {{ p.name }} ({{ p.code }})
+          </button>
+        {% endfor %}
+      </div>
+    </div>
     {% endif %}
 
     {% with active_logo=unit|effective_unit_logo:hospital_logo %}
     <div class="rounded-xl border border-border bg-muted/20 p-3.5 flex items-center gap-3.5">
       <div class="w-12 h-12 rounded-xl border border-border bg-white p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-sm">
         {% if active_logo %}
-          <img id="unitLogoPreviewImg" src="{{ active_logo }}" alt="{{ unit.billing_title }}" class="w-full h-full object-contain">
-          <span id="unitLogoPreviewFallback" class="hidden w-full h-full rounded-lg bg-[#28375C] text-white items-center justify-center font-extrabold text-xs">{{ unit.token_prefix }}</span>
+          <img id="unitLogoPreviewImg" src="{{ active_logo }}" alt="{{ unit.billing_title|default:hospital_name }}" class="w-full h-full object-contain">
+          <span id="unitLogoPreviewFallback" class="hidden w-full h-full rounded-lg bg-[#28375C] text-white items-center justify-center font-extrabold text-xs">{{ unit.token_prefix|default:"UN" }}</span>
         {% else %}
-          <img id="unitLogoPreviewImg" src="" alt="{{ unit.billing_title }}" class="hidden w-full h-full object-contain">
-          <span id="unitLogoPreviewFallback" class="w-full h-full rounded-lg bg-[#28375C] text-white inline-flex items-center justify-center font-extrabold text-xs">{{ unit.token_prefix }}</span>
+          <img id="unitLogoPreviewImg" src="" alt="{{ unit.billing_title|default:hospital_name }}" class="hidden w-full h-full object-contain">
+          <span id="unitLogoPreviewFallback" class="w-full h-full rounded-lg bg-[#28375C] text-white inline-flex items-center justify-center font-extrabold text-xs">{{ unit.token_prefix|default:"UN" }}</span>
         {% endif %}
       </div>
       <div class="min-w-0 text-xs">
-        <div class="font-bold text-foreground truncate">{{ unit.billing_title }}</div>
+        <div class="font-bold text-foreground truncate">{{ unit.billing_title|default:"New Department Billing Profile" }}</div>
         <div class="text-[11px] text-muted-foreground">
-          {% if unit.logo %}
-            Using unit-specific logo override.
+          {% if unit and unit.logo %}
+            Using custom unit logo override.
           {% elif hospital_logo %}
-            Inheriting Hospital Software Logo from Developer Panel automatically unless overridden below.
+            Inheriting Hospital Software Logo automatically unless overridden below.
           {% else %}
-            No logo uploaded yet. Upload a unit logo or set the global logo in Hospital Branding.
+            Optional: upload a unit logo, or leave blank to use the global Hospital Software Logo.
           {% endif %}
         </div>
       </div>
@@ -46,34 +73,98 @@
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
       {% for field in form %}
-        <div class="{% if field.name == 'address' or field.name == 'footer_notes' %}sm:col-span-2{% endif %}">
-          {% include "components/_form_field.html" with field=field %}
-        </div>
+        {% if field.name in 'address,footer_notes' %}
+          <div class="sm:col-span-2">{% include "components/_form_field.html" with field=field %}</div>
+        {% elif field.name in 'is_clinical,is_billing_active,is_active' %}
+          <div>{% include "components/_form_field.html" with field=field %}</div>
+        {% else %}
+          <div>{% include "components/_form_field.html" with field=field %}</div>
+        {% endif %}
       {% endfor %}
     </div>
   </div>
+
   <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
     {% if is_modal_popup %}
-      <button type="button" onclick="FormModal.close()" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4 cursor-pointer">Cancel</button>
+      <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4 cursor-pointer">Cancel</button>
     {% else %}
       <a href="{{ cancel_url }}" class="inline-flex items-center justify-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-4">Cancel</a>
     {% endif %}
-    <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 cursor-pointer shadow-sm">Save Billing Title</button>
+    <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 cursor-pointer shadow-sm">
+      {% if is_create %}{% if is_inline %}Create &amp; Select Unit{% else %}Create Billing Unit{% endif %}{% else %}Save Changes{% endif %}
+    </button>
   </div>
 </form>
 
+{% if presets_json %}<script type="application/json" id="unitPresetsJson">{{ presets_json|safe }}</script>{% endif %}
 <script data-modal-script>
 (function () {
-  const input = document.querySelector('input[name="logo"]');
-  const img = document.getElementById('unitLogoPreviewImg');
-  const fallback = document.getElementById('unitLogoPreviewFallback');
-  if (!input || !img) return;
-  input.addEventListener('change', function () {
-    const file = input.files && input.files[0];
-    if (!file) return;
-    img.src = URL.createObjectURL(file);
-    img.classList.remove('hidden');
-    if (fallback) fallback.classList.add('hidden');
+  const nestedRoot = document.getElementById('nestedFormModalDialog');
+  const modalRoot = document.getElementById('globalFormModalDialog');
+  const formEl =
+    (nestedRoot && nestedRoot.querySelector('form[action*="billing-units"]')) ||
+    (modalRoot && modalRoot.querySelector('form[action*="billing-units"]')) ||
+    document.querySelector('[data-page-modal-wrapper] form[action*="billing-units"]') ||
+    document.querySelector('form[action*="billing-units"]');
+  if (!formEl) return;
+
+  const input = formEl.querySelector('input[name="logo"]');
+  const img = formEl.querySelector('#unitLogoPreviewImg');
+  const fallback = formEl.querySelector('#unitLogoPreviewFallback');
+  if (input && img) {
+    input.addEventListener('change', function () {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      img.src = URL.createObjectURL(file);
+      img.classList.remove('hidden');
+      if (fallback) fallback.classList.add('hidden');
+    });
+  }
+
+  ['code', 'invoice_prefix', 'token_prefix'].forEach((fname) => {
+    const fld = formEl.querySelector(`[name="${fname}"]`);
+    if (fld && !fld.disabled) {
+      fld.addEventListener('input', () => {
+        const pos = fld.selectionStart;
+        fld.value = fld.value.toUpperCase();
+        if (typeof pos === 'number') fld.setSelectionRange(pos, pos);
+      });
+    }
   });
+
+  const presetsEl = document.getElementById('unitPresetsJson');
+  if (presetsEl) {
+    let presets = [];
+    try { presets = JSON.parse(presetsEl.textContent || '[]'); } catch (e) {}
+    formEl.querySelectorAll('[data-unit-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = presets.find((x) => x.code === btn.dataset.unitPreset);
+        if (!p) return;
+        const setVal = (name, val) => {
+          const el = formEl.querySelector(`[name="${name}"]`);
+          if (!el) return;
+          if (el.type === 'checkbox') {
+            el.checked = !!val;
+          } else {
+            el.value = val ?? '';
+          }
+        };
+        setVal('code', p.code);
+        setVal('name', p.name);
+        setVal('billing_title', p.billing_title);
+        setVal('subtitle', p.subtitle);
+        setVal('invoice_prefix', p.invoice_prefix);
+        setVal('token_prefix', p.token_prefix);
+        setVal('accent_color', p.accent_color);
+        setVal('address', p.address);
+        setVal('phone', p.phone);
+        setVal('footer_notes', p.footer_notes);
+        setVal('display_order', p.display_order);
+        setVal('is_clinical', p.is_clinical);
+        setVal('is_billing_active', p.is_billing_active);
+        setVal('is_active', true);
+      });
+    });
+  }
 })();
 </script>

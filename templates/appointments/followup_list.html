@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui_tags %}
+{% load ui_tags whatsapp_tags %}
 {% block title %}Follow-Up Recalls — {{ hospital_name }}{% endblock %}
 {% block page_title %}Patient Follow-Up & Recall Desk{% endblock %}
 
@@ -84,7 +84,12 @@
           <td class="py-3 px-4 text-[11px]">{{ fu.reminders.count }} logged</td>
           <td class="py-3 px-4"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ fu.status|status_badge_classes }}">{{ fu.get_status_display }}</span></td>
           <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+            {% wa_can_manual 'FOLLOWUP_REMINDER' as can_wa_fu %}
+            {% if can_wa_fu %}
+              <button type="button" onclick="openWhatsAppModal({eventKey:'FOLLOWUP_REMINDER', entityType:'FOLLOWUP', entityId:'{{ fu.pk }}'})" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] hover:bg-emerald-600/25 cursor-pointer">WhatsApp Remind</button>
+            {% endif %}
             <button type="button" onclick="openReminderModal('{{ fu.pk }}', '{{ fu.patient.full_name|escapejs }}')" class="text-primary font-semibold hover:underline cursor-pointer">Log Call/SMS</button>
+            <a href="{% url 'appointments:followup_edit' fu.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="md" class="text-slate-600 dark:text-slate-300 font-semibold hover:underline">Edit</a>
             {% if fu.status == 'PENDING' %}
               <a href="{% url 'appointments:appointment_book' %}?patient={{ fu.patient.pk }}&followup={{ fu.pk }}&unit={{ fu.billing_unit.pk }}&doctor={{ fu.doctor.pk }}" data-modal-form data-modal-size="xl" class="px-2 py-1 rounded bg-primary text-primary-foreground font-semibold text-[11px]">Book Slot</a>
               <form method="post" action="{% url 'appointments:followup_status' fu.pk %}" class="inline">
@@ -94,6 +99,12 @@
               <form method="post" action="{% url 'appointments:followup_status' fu.pk %}" class="inline">
                 {% csrf_token %}<input type="hidden" name="status" value="CANCELLED">
                 <button type="submit" class="text-rose-600 font-semibold hover:underline cursor-pointer">Cancel</button>
+              </form>
+            {% endif %}
+            {% if not fu.linked_appointment_id and request.user|has_feature:'appointments.book' %}
+              <form method="post" action="{% url 'appointments:followup_delete' fu.pk %}" class="inline" data-confirm-title="Delete Follow-Up Recall" data-confirm-message="Delete follow-up recall '{{ fu.purpose }}' for {{ fu.patient.full_name }} ({{ fu.recommended_date|date:'d M Y' }})?" data-confirm-btn="Yes, Delete">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="text-rose-600 font-semibold hover:underline cursor-pointer">Delete</button>
               </form>
             {% endif %}
           </td>

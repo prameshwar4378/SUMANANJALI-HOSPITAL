@@ -1,0 +1,48 @@
+<div class="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+  <div class="px-5 py-3.5 border-b border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="text-sm font-bold text-foreground">General Hospital Identity &amp; Branding</h2>
+      <p class="text-[11px] text-muted-foreground">Software name, browser icon, UHID prefix, default print footer, and shared logo across all units.</p>
+    </div>
+  </div>
+
+  <form method="post" action="{% url 'core:settings' %}?tab=general" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="hidden" name="settings_tab" value="general">
+    <div class="p-5 space-y-4">
+      {% if hs_form.non_field_errors %}
+        <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600">{{ hs_form.non_field_errors|join:", " }}</div>
+      {% endif %}
+
+      <div class="rounded-xl border border-border bg-muted/20 p-4 flex items-center gap-4">
+        <div class="w-16 h-16 rounded-xl border border-border bg-white p-1.5 flex items-center justify-center shrink-0 overflow-hidden shadow-sm">
+          {% if hospital_obj.logo %}
+            <img id="hubHospitalLogoPreviewImg" src="{{ hospital_obj.logo.url }}" alt="{{ hospital_obj.hospital_name }}" class="w-full h-full object-contain">
+            <span id="hubHospitalLogoPreviewFallback" class="hidden w-full h-full rounded-lg bg-[#28375C] text-white items-center justify-center font-extrabold text-sm">{{ hospital_obj.short_code|default:"HM" }}</span>
+          {% else %}
+            <img id="hubHospitalLogoPreviewImg" src="" alt="{{ hospital_obj.hospital_name }}" class="hidden w-full h-full object-contain">
+            <span id="hubHospitalLogoPreviewFallback" class="w-full h-full rounded-lg bg-[#28375C] text-white inline-flex items-center justify-center font-extrabold text-sm">{{ hospital_obj.short_code|default:"HM" }}</span>
+          {% endif %}
+        </div>
+        <div class="min-w-0 text-xs space-y-0.5">
+          <div class="text-sm font-bold text-foreground truncate">{{ hospital_obj.hospital_name }}</div>
+          <div class="text-[11px] text-muted-foreground">Used automatically as Software Logo, Browser Favicon, Reports Branding, and default Billing / Prescription Logo.</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {% for field in hs_form %}
+          <div class="{% if field.name in 'address,default_print_footer,sync_unit_titles' %}sm:col-span-2{% endif %}">
+            {% include "components/_form_field.html" with field=field %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+      <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">
+        Save General &amp; Branding Settings
+      </button>
+    </div>
+  </form>
+</div>

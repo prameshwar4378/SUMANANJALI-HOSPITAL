@@ -139,6 +139,7 @@
       <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Back</a>
     {% endif %}
     {% if request.user|has_feature:'patients.manage' %}
+      <a href="{% url 'patients:patient_delete' patient.pk %}?next={% url 'patients:patient_list' %}" data-modal-form data-modal-size="md" class="inline-flex items-center h-9 px-3.5 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold">Delete</a>
       <a href="{% url 'patients:patient_edit' patient.pk %}?next={{ next_url|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold shadow-sm">Edit / Update Details</a>
     {% endif %}
   </div>

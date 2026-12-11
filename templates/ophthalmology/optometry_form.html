@@ -97,7 +97,7 @@
             <button type="button" onclick="openModal('optometryOpticalRxModal')" class="text-indigo-600 font-semibold hover:underline cursor-pointer">Edit</button>
             <a href="{% url 'prescriptions:optical_rx_print' orx.pk %}" target="_blank" class="text-primary font-semibold hover:underline">Print</a>
             {% if orx.order_status != 'DELIVERED' %}
-            <form method="post" class="inline" onsubmit="return confirm('Delete optical prescription {{ orx.rx_number }}?')">
+            <form method="post" class="inline" data-confirm-title="Delete Optical Prescription" data-confirm-message="Delete optical prescription {{ orx.rx_number }}?" data-confirm-btn="Yes, Delete Rx">
               {% csrf_token %}
               <input type="hidden" name="action" value="delete_optical_rx">
               <input type="hidden" name="optical_rx_id" value="{{ orx.pk }}">

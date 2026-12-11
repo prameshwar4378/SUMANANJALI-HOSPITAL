@@ -40,7 +40,7 @@
       <div class="px-5 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
         <div>
           {% if existing_optical_rx and existing_optical_rx.order_status != 'DELIVERED' %}
-            <button type="submit" onclick="if(!confirm('Delete optical prescription {{ existing_optical_rx.rx_number }}?')){return false;}var a=this.form.querySelector('#{{ modal_id }}ActionInput');if(a){a.value='delete_optical_rx';}" class="h-9 px-3.5 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer">
+            <button type="submit" data-confirm-title="Delete Optical Prescription" data-confirm-message="Delete optical prescription {{ existing_optical_rx.rx_number }}? This will remove it from Opticals as well." data-confirm-btn="Yes, Delete Rx" data-confirm-set-target="#{{ modal_id }}ActionInput" data-confirm-set-value="delete_optical_rx" class="h-9 px-3.5 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer">
               Delete Rx
             </button>
           {% endif %}

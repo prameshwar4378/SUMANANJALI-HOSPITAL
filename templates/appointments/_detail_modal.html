@@ -1,4 +1,4 @@
-{% load ui_tags %}
+{% load ui_tags whatsapp_tags %}
 <div class="px-5 py-3.5 border-b border-border flex items-center justify-between gap-2 bg-card">
   <div class="flex flex-wrap items-center gap-2">
     <span class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#28375C] text-white">{{ apt.billing_unit.name }}</span>
@@ -147,18 +147,43 @@
       {% endif %}
 
       <div class="pt-2 border-t border-border space-y-1.5">
-        <div class="text-[11px] font-semibold text-muted-foreground">Billable Orders & Invoices</div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-[11px] font-semibold text-muted-foreground">Billable Orders &amp; Visit Invoices</div>
+          {% if request.user|has_feature:'billing.create_invoice' or request.user|has_feature:'billing.orders' or request.user.is_consulting_doctor %}
+            <a href="{% url 'billing:invoice_create' %}?apt={{ apt.pk }}&patient={{ apt.patient.pk }}&unit={{ apt.billing_unit_id }}" data-modal-form data-modal-size="xl" class="text-[11px] font-semibold text-primary hover:underline">+ Add / New Extra Invoice</a>
+          {% endif %}
+        </div>
         {% for ord in orders %}
-          <div class="flex items-center justify-between p-2 rounded-lg border border-border bg-muted/20">
-            <span>{{ ord.description }}</span>
-            {% if ord.invoice %}
-              <a href="{% url 'billing:invoice_detail' ord.invoice.pk %}" class="font-mono font-bold text-primary hover:underline">{{ ord.invoice.invoice_number }} ({{ ord.invoice.get_status_display }})</a>
-            {% else %}
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20">Pending Billing</span>
-            {% endif %}
+          <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-border bg-muted/20">
+            <span class="min-w-0 truncate">{{ ord.description }} <strong class="font-mono ml-1">₹{{ ord.estimated_total }}</strong></span>
+            <span class="flex items-center gap-2 shrink-0">
+              {% if ord.invoice %}
+                <a href="{% url 'billing:invoice_detail' ord.invoice.pk %}" class="font-mono font-bold text-primary hover:underline">{{ ord.invoice.invoice_number }} ({{ ord.invoice.get_status_display }})</a>
+              {% else %}
+                {% if request.user|has_feature:'billing.orders' or request.user|has_feature:'billing.create_invoice' or request.user.is_consulting_doctor %}
+                  <a href="{% url 'billing:order_edit' ord.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="md" class="text-[11px] font-semibold text-primary hover:underline">Edit Price</a>
+                {% endif %}
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20">Pending Billing</span>
+              {% endif %}
+            </span>
           </div>
         {% empty %}
-          <div class="text-muted-foreground text-[11px]">No billable orders pushed from this appointment.</div>
+          {% if not visit_invoices %}
+            <div class="text-muted-foreground text-[11px]">No billable orders or invoices pushed from this appointment.</div>
+          {% endif %}
+        {% endfor %}
+        {% for vinv in visit_invoices %}
+          <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-primary/20 bg-primary/5">
+            <span class="min-w-0 truncate">
+              <a href="{% url 'billing:invoice_detail' vinv.pk %}" class="font-mono font-bold text-primary hover:underline">{{ vinv.invoice_number }}</a>
+              <span class="font-mono ml-1">₹{{ vinv.net_total }}</span>
+              {% if vinv.notes %}<span class="text-[10px] text-muted-foreground ml-1">• {{ vinv.notes }}</span>{% endif %}
+            </span>
+            <span class="flex items-center gap-2 shrink-0">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ vinv.status|status_badge_classes }}">{{ vinv.get_status_display }}</span>
+              <a href="{% url 'billing:invoice_print' vinv.pk %}" target="_blank" class="text-[11px] font-semibold text-foreground hover:underline">Print</a>
+            </span>
+          </div>
         {% endfor %}
       </div>
     </div>
@@ -189,7 +214,7 @@
                 {% if r.notes %}<div class="text-muted-foreground mt-0.5 break-words">{{ r.notes }}</div>{% endif %}
                 {% if r.logged_by %}<div class="text-[10px] text-muted-foreground mt-0.5">By {{ r.logged_by }}</div>{% endif %}
               </div>
-              <form method="post" action="{% url 'appointments:reminder_delete' apt.pk r.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %} onsubmit="return confirm('Delete this reminder log?')" class="shrink-0">
+              <form method="post" action="{% url 'appointments:reminder_delete' apt.pk r.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %} data-confirm-title="Delete Reminder Log" data-confirm-message="Delete this reminder log entry permanently?" data-confirm-btn="Yes, Delete Log" class="shrink-0">
                 {% csrf_token %}
                 <button type="submit" class="px-2 py-0.5 rounded border border-rose-500/30 text-[10px] font-semibold text-rose-600 hover:bg-rose-500/10 cursor-pointer" title="Delete Reminder Log">Delete</button>
               </form>
@@ -215,6 +240,28 @@
       {% if request.user|has_feature:'eye.exam' %}
         <a href="{% url 'ophthalmology:exam' apt.pk %}" class="inline-flex items-center h-8 px-3 rounded-md bg-indigo-600 text-white font-semibold text-xs">Open Eye Exam</a>
       {% endif %}
+    {% endif %}
+    {% wa_can_manual 'APPOINTMENT_BOOKED' as can_wa_apt_booked %}
+    {% wa_can_manual 'WALKIN_TOKEN' as can_wa_walkin %}
+    {% wa_can_manual 'TOKEN_CALLED' as can_wa_called %}
+    {% wa_can_manual 'APPOINTMENT_COMPLETED' as can_wa_completed %}
+    {% if apt.status == 'COMPLETED' and can_wa_completed %}
+      <button type="button" onclick="openWhatsAppModal({eventKey:'APPOINTMENT_COMPLETED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="inline-flex items-center h-8 px-3 rounded-md bg-[#075E54] text-white font-semibold text-xs cursor-pointer">WhatsApp Summary</button>
+    {% elif apt.status == 'CALLED' and can_wa_called %}
+      <button type="button" onclick="openWhatsAppModal({eventKey:'TOKEN_CALLED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="inline-flex items-center h-8 px-3 rounded-md bg-[#075E54] text-white font-semibold text-xs cursor-pointer">WhatsApp Call Token</button>
+    {% elif apt.token_number and can_wa_walkin %}
+      <button type="button" onclick="openWhatsAppModal({eventKey:'WALKIN_TOKEN', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="inline-flex items-center h-8 px-3 rounded-md bg-[#075E54] text-white font-semibold text-xs cursor-pointer">WhatsApp Token Slip</button>
+    {% elif can_wa_apt_booked %}
+      <button type="button" onclick="openWhatsAppModal({eventKey:'APPOINTMENT_BOOKED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="inline-flex items-center h-8 px-3 rounded-md bg-[#075E54] text-white font-semibold text-xs cursor-pointer">WhatsApp Details</button>
+    {% endif %}
+    {% if can_wa_apt_booked %}
+      <!-- WhatsApp helper evaluated above -->
+    {% endif %}
+    {% if apt.status not in 'COMPLETED,CANCELLED,RESCHEDULED,NO_SHOW' and request.user|has_feature:'appointments.book' %}
+      <a href="{% url 'appointments:appointment_edit' apt.pk %}" {% if is_modal_popup %}data-modal-form data-modal-size="md"{% endif %} class="inline-flex items-center h-8 px-3 rounded-md border border-input bg-background hover:bg-muted font-semibold text-xs">Edit Visit</a>
+    {% endif %}
+    {% if apt.status in 'BOOKED,CANCELLED' and request.user|has_feature:'appointments.book' %}
+      <a href="{% url 'appointments:appointment_delete' apt.pk %}" {% if is_modal_popup %}data-modal-form data-modal-size="sm"{% endif %} class="inline-flex items-center h-8 px-3 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 font-semibold text-xs">Delete</a>
     {% endif %}
   </div>
   {% if is_modal_popup %}

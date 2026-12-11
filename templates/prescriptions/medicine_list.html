@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Medicines Catalog — {{ hospital_name }}{% endblock %}
+{% block page_title %}Medicines &amp; Eye Drops Master Catalog{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">Manage unit-scoped Dental medicines and Eye Hospital drops for quick searchable prescriptions and protocol groups.</p>
+  <div class="flex flex-wrap items-center gap-2">
+    {% if request.user|has_feature:'prescriptions.medicine_groups' %}
+      <a href="{% url 'prescriptions:medicine_group_list' %}{% if unit_filter != 'ALL' %}?unit={{ unit_filter }}{% endif %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">Manage Medicine Groups →</a>
+    {% endif %}
+    {% if request.user|has_feature:'prescriptions.medicines' %}
+      <a href="{% url 'prescriptions:medicine_create' %}{% if selected_unit %}?unit={{ selected_unit.pk }}{% endif %}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">+ Add Medicine</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if accessible_units|length > 1 %}
+<div class="flex flex-wrap items-center gap-1.5 text-xs">
+  <a href="{% url 'prescriptions:medicine_list' %}{% if q %}?q={{ q|urlencode }}{% endif %}" class="px-3 py-1.5 rounded-lg border font-semibold {% if unit_filter == 'ALL' %}bg-[#28375C] text-white border-[#28375C]{% else %}bg-card border-border hover:bg-muted text-foreground{% endif %}">All Clinical Units</a>
+  {% for u in accessible_units %}
+    <a href="{% url 'prescriptions:medicine_list' %}?unit={{ u.code }}{% if q %}&q={{ q|urlencode }}{% endif %}" class="px-3 py-1.5 rounded-lg border font-semibold {% if unit_filter == u.code %}bg-[#28375C] text-white border-[#28375C]{% else %}bg-card border-border hover:bg-muted text-foreground{% endif %}">{{ u.name }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex flex-wrap items-center gap-2.5">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search medicine name, generic composition, dosage, instructions..." class="flex-1 min-w-[220px] h-9 px-3 text-xs rounded-md border border-input bg-background" />
+  <div class="w-44">
+    <select name="unit" class="w-full h-9 text-xs font-medium">
+      {% if accessible_units|length > 1 %}<option value="ALL">All Clinical Units</option>{% endif %}
+      {% for u in accessible_units %}
+        <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="w-44">
+    <select name="mtype" class="w-full h-9 text-xs font-medium">
+      <option value="ALL">All Types</option>
+      {% for val, lbl in type_choices %}
+        <option value="{{ val }}" {% if mtype_filter == val %}selected{% endif %}>{{ lbl }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="h-9 px-4 rounded-md text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">Apply Filter</button>
+</form>
+
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="relative w-full overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-4 font-semibold">Department</th>
+          <th class="py-3 px-4 font-semibold">Medicine / Eye Drop</th>
+          <th class="py-3 px-4 font-semibold">Type</th>
+          <th class="py-3 px-4 font-semibold">Default Regimen</th>
+          <th class="py-3 px-4 font-semibold">Instructions</th>
+          <th class="py-3 px-4 font-semibold">Status</th>
+          <th class="py-3 px-4 font-semibold text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for m in page_obj %}
+        <tr class="hover:bg-muted/50">
+          <td class="py-3 px-4 font-semibold">{{ m.billing_unit.name }}</td>
+          <td class="py-3 px-4">
+            <div class="font-bold text-foreground">{{ m.name }}</div>
+            {% if m.generic_name %}<div class="text-[11px] text-muted-foreground">{{ m.generic_name }}</div>{% endif %}
+          </td>
+          <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-muted text-[11px] font-medium">{{ m.get_medicine_type_display }}</span></td>
+          <td class="py-3 px-4 font-mono">
+            {{ m.default_dosage|default:"—" }} • {{ m.default_frequency|default:"—" }} × {{ m.default_duration|default:"—" }}
+            {% if m.default_site_or_eye %}<div class="font-sans text-[11px] text-muted-foreground">{{ m.default_site_or_eye }}</div>{% endif %}
+          </td>
+          <td class="py-3 px-4 text-muted-foreground">{{ m.default_instructions|default:"—" }}</td>
+          <td class="py-3 px-4">
+            <form method="post" action="{% url 'prescriptions:medicine_toggle' m.pk %}" class="inline">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button type="submit" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer {% if m.is_active %}bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30{% else %}bg-muted text-muted-foreground border-border{% endif %}">
+                {% if m.is_active %}Active{% else %}Inactive{% endif %}
+              </button>
+            </form>
+          </td>
+          <td class="py-3 px-4 text-right whitespace-nowrap space-x-2">
+            <a href="{% url 'prescriptions:medicine_edit' m.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="text-primary font-semibold hover:underline">Edit</a>
+            <a href="{% url 'prescriptions:medicine_delete' m.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="text-rose-600 font-semibold hover:underline">Delete</a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="py-8 text-center text-muted-foreground">No medicines found. Click <strong>+ Add Medicine</strong> to add Dental or Eye medicines.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+{% endblock %}

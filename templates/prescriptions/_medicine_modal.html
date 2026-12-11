@@ -1,0 +1,47 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+      <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">{% if is_create %}+{% else %}✎{% endif %}</span>
+      <span>{% if is_create %}Add Medicine / Eye Drop to Catalog{% else %}Edit Medicine — {{ med.name }}{% endif %}</span>
+    </h3>
+    {% if is_inline %}
+      <p class="text-[11px] text-muted-foreground mt-0.5">Save here — popup closes automatically and selects this medicine on your Rx row.</p>
+    {% endif %}
+  </div>
+  {% if is_inline %}
+    <button type="button" onclick="FormModal.closeNested()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% elif is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{{ request.get_full_path }}" {% if is_modal_popup or is_inline %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  {% if is_inline %}<input type="hidden" name="inline" value="1">{% endif %}
+  {% if preset_unit_id %}<input type="hidden" name="preset_unit" value="{{ preset_unit_id }}">{% endif %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+    {% for field in form %}
+      <div class="{% if field.name in 'name,default_instructions' %}sm:col-span-2{% endif %}">
+        {% include "components/_form_field.html" with field=field %}
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_inline %}
+      <button type="button" onclick="FormModal.closeNested()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% elif is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">
+      {% if is_inline %}Save &amp; Select Medicine{% elif is_create %}Save Medicine{% else %}Save Changes{% endif %}
+    </button>
+  </div>
+</form>

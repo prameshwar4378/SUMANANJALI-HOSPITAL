@@ -91,6 +91,20 @@
         </form>
         {% endif %}
 
+        {% if request.user.is_authenticated and wa_config %}
+          {% if request.user|has_feature:'admin.whatsapp' or request.user|has_feature:'admin.hospital_branding' %}
+            <a id="topbarWaPill" href="{% url 'core:settings' %}?tab=whatsapp" title="WhatsApp Settings &amp; Bridge Console" class="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-input bg-background hover:bg-muted text-[11px] font-semibold transition-colors">
+              <span id="topbarWaDot" class="w-2 h-2 rounded-full {% if not wa_config.is_enabled or wa_config.dispatch_mode == 'off' %}bg-slate-400{% else %}bg-amber-500{% endif %}"></span>
+              <span id="topbarWaLabel">WA: Checking</span>
+            </a>
+          {% else %}
+            <span id="topbarWaPill" title="WhatsApp Bridge Status" class="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-input bg-background text-[11px] font-semibold">
+              <span id="topbarWaDot" class="w-2 h-2 rounded-full {% if not wa_config.is_enabled or wa_config.dispatch_mode == 'off' %}bg-slate-400{% else %}bg-amber-500{% endif %}"></span>
+              <span id="topbarWaLabel">WA: Checking</span>
+            </span>
+          {% endif %}
+        {% endif %}
+
         <button id="hardRefreshBtn" type="button" class="inline-flex items-center justify-center w-8 h-8 rounded-md border border-input bg-background hover:bg-muted cursor-pointer transition-colors" title="Hard Refresh (Reload Page & Fresh Assets)" aria-label="Hard Refresh">
           <svg id="hardRefreshIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" class="text-sky-600 dark:text-sky-400" stroke="currentColor"></path>
@@ -125,23 +139,11 @@
     {% endif %}
 
     <main class="flex-1 p-4 sm:p-6 space-y-4">
-      {% if messages %}
-      <div class="space-y-2 no-print">
-        {% for message in messages %}
-        <div class="rounded-lg border px-4 py-2.5 text-xs font-medium flex items-center justify-between
-          {% if message.tags == 'error' %}border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300
-          {% elif message.tags == 'success' %}border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300
-          {% else %}border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300{% endif %}">
-          <span>{{ message }}</span>
-          <button type="button" onclick="this.parentElement.remove()" class="ml-3 opacity-70 hover:opacity-100">✕</button>
-        </div>
-        {% endfor %}
-      </div>
-      {% endif %}
-
       {% block content %}{% endblock %}
     </main>
   </div>
+
+  {% include "components/_toast_container.html" %}
 
   <!-- Global Persistent Form Modal Shell (Manual Close Only) -->
   <div id="globalFormModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-5 no-print" role="dialog" aria-modal="true">
@@ -153,11 +155,80 @@
     <div id="nestedFormModalDialog" class="bg-card text-card-foreground border border-border rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"></div>
   </div>
 
+  <!-- Shared Styled Confirmation & Alert Dialog -->
+  <div id="appDialogModal" class="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4 no-print" role="alertdialog" aria-modal="true" aria-labelledby="appDialogTitle">
+    <div id="appDialogCard" class="bg-card text-card-foreground border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-muted/20">
+        <h3 id="appDialogTitle" class="text-sm font-bold text-foreground flex items-center gap-2">
+          <span id="appDialogBadge" class="w-6 h-6 rounded-md bg-rose-500/15 text-rose-600 inline-flex items-center justify-center text-xs font-extrabold">!</span>
+          <span id="appDialogTitleText">Confirm Action</span>
+        </h3>
+        <button type="button" data-app-dialog-cancel class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close">✕</button>
+      </div>
+      <div class="p-5 space-y-2 text-xs">
+        <p id="appDialogMessage" class="text-foreground leading-relaxed font-medium"></p>
+      </div>
+      <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+        <button type="button" id="appDialogCancelBtn" data-app-dialog-cancel class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+        <button type="button" id="appDialogConfirmBtn" class="h-9 px-4 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer shadow-sm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
   <script src="{% static 'js/sidebar.js' %}"></script>
+  <script src="{% static 'js/toast.js' %}"></script>
   <script src="{% static 'js/searchable-select.js' %}"></script>
+  <script src="{% static 'js/medicine-combo.js' %}"></script>
   <script src="{% static 'js/table-columns.js' %}"></script>
   <script src="{% static 'js/combobox.js' %}"></script>
   <script src="{% static 'js/form-modal.js' %}"></script>
+  {% include "notifications/_whatsapp_modal.html" %}
+  {% if request.user.is_authenticated and wa_config %}
+  <script>
+  (function () {
+    const dot = document.getElementById('topbarWaDot');
+    const lbl = document.getElementById('topbarWaLabel');
+    if (!dot || !lbl) return;
+    {% if not wa_config.is_enabled or wa_config.dispatch_mode == 'off' %}
+      lbl.textContent = 'WA: Off';
+      dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+      return;
+    {% elif wa_config.provider == 'SIMULATOR' %}
+      lbl.textContent = 'WA: Simulator';
+      dot.className = 'w-2 h-2 rounded-full bg-blue-500';
+      return;
+    {% elif wa_config.provider == 'MANUAL_DEEPLINK' %}
+      lbl.textContent = 'WA: wa.me Link';
+      dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+      return;
+    {% endif %}
+    async function checkTopWa() {
+      try {
+        const res = await fetch("{% url 'notifications:bridge_health_api' %}");
+        if (!res.ok) return;
+        const d = await res.json();
+        if (d.status === 'READY') {
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+          lbl.textContent = 'WA: Ready';
+        } else if (d.status === 'QR_READY') {
+          dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+          lbl.textContent = 'WA: Scan QR';
+        } else if (d.status === 'INITIALIZING' || d.status === 'AUTHENTICATING') {
+          dot.className = 'w-2 h-2 rounded-full bg-blue-500';
+          lbl.textContent = 'WA: Starting';
+        } else if (d.status === 'DISCONNECTED') {
+          dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+          lbl.textContent = 'WA: Reconnect';
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+          lbl.textContent = 'WA: Offline';
+        }
+      } catch (e) {}
+    }
+    checkTopWa();
+  })();
+  </script>
+  {% endif %}
   {% block extra_js %}{% endblock %}
 </body>
 </html>

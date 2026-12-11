@@ -1,0 +1,65 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    {% if can_delete %}
+      <span class="w-6 h-6 rounded-md bg-rose-500/15 text-rose-600 inline-flex items-center justify-center text-xs font-extrabold">!</span>
+      <span>Confirm Delete Staff Account</span>
+    {% else %}
+      <span class="w-6 h-6 rounded-md bg-amber-500/15 text-amber-600 inline-flex items-center justify-center text-xs font-extrabold">!</span>
+      <span>Cannot Delete Staff Account</span>
+    {% endif %}
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close (Esc)">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<div data-modal-scroll class="p-5 space-y-4 text-xs">
+  <div class="rounded-lg border border-border bg-muted/20 p-3.5 space-y-1">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-sm font-bold text-foreground">{{ staff_obj.display_name }}</span>
+      <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-background border border-border">@{{ staff_obj.username }}</span>
+    </div>
+    <div class="text-[11px] text-muted-foreground">{{ staff_obj.get_role_display }} • {% if staff_obj.is_active %}Active{% else %}Inactive{% endif %}</div>
+  </div>
+
+  {% if can_delete %}
+    <div class="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3.5 space-y-1 text-rose-700 dark:text-rose-300">
+      <div class="font-bold">Warning: Permanent Account Deletion</div>
+      <p>This staff account has no linked hospital clinical, appointment, or billing records. Deleting it will permanently remove this login account.</p>
+    </div>
+  {% else %}
+    <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-1.5 text-amber-800 dark:text-amber-300">
+      <div class="font-bold">Deletion Blocked — Existing Records or Safeguards</div>
+      <ul class="list-disc pl-4 font-semibold space-y-0.5">
+        {% for ref in linked_refs %}
+          <li>{{ ref }}</li>
+        {% endfor %}
+      </ul>
+      <p class="pt-1 text-muted-foreground">To preserve historical clinical/billing records while blocking future logins, deactivate the account instead.</p>
+    </div>
+  {% endif %}
+</div>
+
+<div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">{% if can_delete %}Cancel{% else %}Close{% endif %}</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">{% if can_delete %}Cancel{% else %}Back{% endif %}</a>
+  {% endif %}
+
+  {% if can_delete %}
+    <form method="post" action="{% url 'accounts:staff_delete' staff_obj.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %} class="inline">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <button type="submit" class="h-9 px-5 rounded-md bg-rose-600 text-white hover:bg-rose-700 text-xs font-semibold cursor-pointer shadow-sm">Yes, Delete Account</button>
+    </form>
+  {% elif can_deactivate %}
+    <form method="post" action="{% url 'accounts:staff_toggle' staff_obj.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %} class="inline">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <button type="submit" class="h-9 px-4 rounded-md bg-amber-600 text-white hover:bg-amber-700 text-xs font-semibold cursor-pointer shadow-sm">Deactivate Account Instead</button>
+    </form>
+  {% endif %}
+</div>

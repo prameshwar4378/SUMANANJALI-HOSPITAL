@@ -1,0 +1,75 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    {% if can_delete %}
+      <span class="w-6 h-6 rounded-md bg-rose-500/15 text-rose-600 inline-flex items-center justify-center text-xs font-extrabold">!</span>
+      <span>Confirm Delete Billing Unit</span>
+    {% else %}
+      <span class="w-6 h-6 rounded-md bg-amber-500/15 text-amber-600 inline-flex items-center justify-center text-xs font-extrabold">!</span>
+      <span>Cannot Delete Billing Unit</span>
+    {% endif %}
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close (Esc)">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% url 'core:billing_unit_delete' unit.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <div data-modal-scroll class="p-5 space-y-4 text-xs">
+    <div class="rounded-lg border border-border bg-muted/20 p-3.5 flex items-center gap-3">
+      {% with u_logo=unit|effective_unit_logo:hospital_logo %}
+        {% if u_logo %}
+          <img src="{{ u_logo }}" alt="{{ unit.billing_title }}" class="w-10 h-10 rounded-md object-contain bg-white border border-border p-0.5 shrink-0">
+        {% endif %}
+      {% endwith %}
+      <div class="min-w-0 space-y-0.5">
+        <div class="flex items-center gap-2">
+          <span class="font-mono font-bold text-foreground">{{ unit.code }}</span>
+          <span class="font-mono text-[11px] text-muted-foreground">{{ unit.invoice_prefix }}- / {{ unit.token_prefix }}-</span>
+        </div>
+        <div class="text-sm font-bold text-foreground truncate">{{ unit.name }}</div>
+        <div class="text-[11px] text-muted-foreground truncate">{{ unit.billing_title }}</div>
+      </div>
+    </div>
+
+    {% if can_delete %}
+      <div class="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3.5 space-y-1 text-rose-700 dark:text-rose-300">
+        <div class="font-bold">Warning: Permanent Deletion</div>
+        <p>No invoices, service tariffs, appointments, schedules, or prescriptions reference this unit. Deleting it will permanently remove this billing unit.</p>
+        {% if stats.staff > 0 %}
+          <p class="pt-1 font-medium">{{ stats.staff }} staff member(s) currently assigned to this unit will simply be unassigned.</p>
+        {% endif %}
+      </div>
+    {% else %}
+      <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-1.5 text-amber-800 dark:text-amber-300">
+        <div class="font-bold">Deletion Restricted — Linked Records Found</div>
+        <p>This billing unit cannot be deleted because historical or active records reference it:</p>
+        <ul class="list-disc pl-4 font-semibold space-y-0.5">
+          {% for ref in linked_refs %}
+            <li>{{ ref }}</li>
+          {% endfor %}
+        </ul>
+        <p class="pt-1 text-muted-foreground">To disable this unit without breaking historical records, click <strong>Edit / Mark Inactive</strong> and uncheck <em>Is active</em>.</p>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">{% if can_delete %}Cancel{% else %}Close{% endif %}</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">{% if can_delete %}Cancel{% else %}Back{% endif %}</a>
+    {% endif %}
+
+    {% if can_delete %}
+      <button type="submit" class="h-9 px-5 rounded-md bg-rose-600 text-white hover:bg-rose-700 text-xs font-semibold cursor-pointer shadow-sm">Yes, Delete Unit</button>
+    {% else %}
+      <a href="{% url 'core:billing_unit_edit' unit.pk %}?next={{ next_url|urlencode }}" {% if is_modal_popup %}data-modal-form data-modal-size="lg"{% endif %} class="inline-flex items-center h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold shadow-sm">Edit / Mark Inactive</a>
+    {% endif %}
+  </div>
+</form>

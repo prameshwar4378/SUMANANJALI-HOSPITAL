@@ -175,6 +175,35 @@ class Invoice(TimeStampedModel):
             ]
         )
 
+    @property
+    def overpaid_amount(self) -> Decimal:
+        return max(Decimal("0.00"), (self.paid_amount or Decimal("0.00")) - (self.net_total or Decimal("0.00"))).quantize(
+            Decimal("0.01")
+        )
+
+    def can_user_edit(self, user) -> bool:
+        """Allow unpaid edits by billing/doctors, and post-payment revisions by doctors/admins/developers."""
+        if not user or not user.is_authenticated:
+            return False
+        if not user.can_access_unit(self.billing_unit):
+            return False
+        if self.status in (self.Status.CANCELLED, self.Status.REFUNDED):
+            return False
+        has_billing_right = (
+            user.has_feature("billing.create_invoice")
+            or user.has_feature("billing.cancel_invoice")
+            or (
+                user.is_consulting_doctor
+                and user.has_any_feature("billing.orders", "billing.invoices", "dental.clinical", "eye.exam")
+            )
+        )
+        if not has_billing_right:
+            return False
+        has_payments = (self.paid_amount or Decimal("0.00")) > Decimal("0.00") or self.payments.exists()
+        if self.status == self.Status.UNPAID and not has_payments:
+            return True
+        return bool(user.is_full_developer or user.is_consulting_doctor or user.has_feature("billing.cancel_invoice"))
+
 
 class InvoiceItem(models.Model):
     """Line item inside an invoice, enforcing same BillingUnit as parent invoice."""
@@ -325,3 +354,72 @@ class PaymentTransaction(models.Model):
         if invoice.pk and Invoice.objects.filter(pk=invoice.pk).exists():
             invoice.recalculate_totals()
         return result
+
+
+def get_visit_billing_context(patient, billing_unit, user) -> dict:
+    """Shared context helper exposing pending orders, invoices, totals, and edit rights for clinical EMRs."""
+    visit_pending_orders = list(
+        BillableOrder.objects.filter(
+            patient=patient,
+            billing_unit=billing_unit,
+            status=BillableOrder.Status.PENDING,
+        )
+        .select_related("service_item", "ordered_by", "appointment")
+        .order_by("-created_at")
+    )
+    all_unit_invoices = list(
+        Invoice.objects.filter(
+            patient=patient,
+            billing_unit=billing_unit,
+        )
+        .prefetch_related("items", "payments")
+        .order_by("-created_at")
+    )
+    active_unit_invoices = [i for i in all_unit_invoices if i.status != Invoice.Status.CANCELLED]
+    visit_invoices = all_unit_invoices[:15]
+    for inv in visit_invoices:
+        inv.can_edit_now = inv.can_user_edit(user)
+    visit_pending_total = sum((o.estimated_total for o in visit_pending_orders), Decimal("0.00"))
+    visit_billed_total = sum((i.net_total for i in active_unit_invoices), Decimal("0.00"))
+    visit_paid_total = sum((i.paid_amount for i in active_unit_invoices), Decimal("0.00"))
+    visit_due_total = sum((i.due_amount for i in active_unit_invoices), Decimal("0.00"))
+    visit_all_pending_query = (
+        "&".join(f"orders={o.pk}" for o in visit_pending_orders)
+        if len(visit_pending_orders) > 1
+        else ""
+    )
+    can_manage_visit_orders = bool(
+        user
+        and user.is_authenticated
+        and user.can_access_unit(billing_unit)
+        and (
+            user.has_any_feature("billing.orders", "billing.create_invoice")
+            or user.is_consulting_doctor
+        )
+    )
+    can_open_visit_billing = bool(
+        user
+        and user.is_authenticated
+        and user.can_access_unit(billing_unit)
+        and billing_unit.is_billing_active
+        and user.has_any_feature(
+            "billing.create_invoice",
+            "billing.orders",
+            "dental.clinical",
+            "eye.optometry",
+            "eye.exam",
+            "eye.surgery",
+        )
+    )
+    return {
+        "visit_pending_orders": visit_pending_orders,
+        "visit_pending_total": visit_pending_total,
+        "visit_all_pending_query": visit_all_pending_query,
+        "visit_invoices": visit_invoices,
+        "visit_invoices_total_count": len(active_unit_invoices),
+        "visit_billed_total": visit_billed_total,
+        "visit_paid_total": visit_paid_total,
+        "visit_due_total": visit_due_total,
+        "can_manage_visit_orders": can_manage_visit_orders,
+        "can_open_visit_billing": can_open_visit_billing,
+    }

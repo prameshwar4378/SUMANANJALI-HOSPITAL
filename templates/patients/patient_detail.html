@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui_tags %}
+{% load ui_tags whatsapp_tags %}
 {% block title %}{{ patient.uhid }} — {{ patient.full_name }}{% endblock %}
 {% block page_title %}360° Patient History & Profile{% endblock %}
 
@@ -47,6 +47,7 @@
     <a href="{% url 'patients:patient_info' patient.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold border border-input bg-background hover:bg-muted h-8 px-3">View Details</a>
     {% if request.user|has_feature:'patients.manage' %}
       <a href="{% url 'patients:patient_edit' patient.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold border border-primary/40 text-primary hover:bg-primary/10 h-8 px-3">Edit / Update</a>
+      <a href="{% url 'patients:patient_delete' patient.pk %}?next={% url 'patients:patient_list' %}" data-modal-form data-modal-size="md" class="inline-flex items-center rounded-md text-xs font-semibold border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 h-8 px-3">Delete</a>
     {% endif %}
     {% if request.user|has_feature:'appointments.book' %}
       <a href="{% url 'appointments:quick_walkin' %}?patient={{ patient.pk }}&next={% url 'patients:patient_detail' patient.pk %}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 h-8 px-3 shadow-sm">+ Quick Token</a>
@@ -54,6 +55,12 @@
     {% endif %}
     {% if can_open_invoice_modal %}
       <a href="{% url 'billing:invoice_create' %}?patient={{ patient.pk }}&next={{ next_billing_tab_url|urlencode }}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold border border-primary/40 text-primary hover:bg-primary/10 h-8 px-3">+ New Invoice</a>
+    {% endif %}
+    {% wa_can_manual 'CUSTOM_MESSAGE' as can_wa_custom %}
+    {% if can_wa_custom %}
+      <button type="button" onclick="openWhatsAppModal({eventKey:'CUSTOM_MESSAGE', entityType:'PATIENT', entityId:'{{ patient.pk }}'})" class="inline-flex items-center gap-1 rounded-md text-xs font-semibold bg-[#075E54] text-white hover:bg-[#064e46] h-8 px-3 shadow-sm cursor-pointer">
+        <span>WhatsApp Message</span>
+      </button>
     {% endif %}
   </div>
 </div>
@@ -373,11 +380,15 @@
             <div class="text-[11px] text-muted-foreground">{{ al.get_category_display }}{% if al.reaction_notes %} — {{ al.reaction_notes }}{% endif %}</div>
           </div>
           {% if request.user|has_feature:'patients.medical_history' %}
-          <form method="post" action="{% url 'patients:allergy_toggle' patient.pk al.pk %}">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-medical">
-            <button type="submit" class="text-[11px] font-semibold text-primary hover:underline cursor-pointer">{% if al.is_active %}Deactivate{% else %}Restore{% endif %}</button>
-          </form>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <a href="{% url 'patients:allergy_edit' patient.pk al.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-medical" data-modal-form data-modal-size="sm" class="text-[11px] font-semibold text-primary hover:underline">Edit</a>
+            <form method="post" action="{% url 'patients:allergy_toggle' patient.pk al.pk %}" class="inline">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-medical">
+              <button type="submit" class="text-[11px] font-semibold text-amber-600 hover:underline cursor-pointer">{% if al.is_active %}Deactivate{% else %}Restore{% endif %}</button>
+            </form>
+            <a href="{% url 'patients:allergy_delete' patient.pk al.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-medical" data-modal-form data-modal-size="sm" class="text-[11px] font-semibold text-rose-600 hover:underline">Delete</a>
+          </div>
           {% endif %}
         </div>
         {% empty %}
@@ -514,8 +525,16 @@
     <h3 class="text-sm font-bold">Cumulative Tooth Conditions (Odontogram Summary)</h3>
     <div class="flex flex-wrap gap-2 text-xs">
       {% for te in tooth_latest %}
-        <span class="px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 space-x-1">
-          <strong class="font-mono">#{{ te.tooth_number }}</strong>: <span class="font-semibold">{{ te.get_condition_display }}</span>{% if te.surface %} <span class="text-muted-foreground">({{ te.surface }})</span>{% endif %}{% if te.notes %} <span class="text-[11px] text-muted-foreground">— {{ te.notes }}</span>{% endif %}
+        <span class="px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 inline-flex flex-wrap items-center gap-1.5">
+          <span><strong class="font-mono">#{{ te.tooth_number }}</strong>: <span class="font-semibold">{{ te.get_condition_display }}</span>{% if te.surface %} <span class="text-muted-foreground">({{ te.surface }})</span>{% endif %}{% if te.notes %} <span class="text-[11px] text-muted-foreground">— {{ te.notes }}</span>{% endif %}</span>
+          {% if request.user|has_feature:'dental.clinical' %}
+            <a href="{% url 'dental:tooth_edit' te.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-dental" data-modal-form data-modal-size="md" class="text-[11px] font-semibold text-primary hover:underline">Edit</a>
+            <form method="post" action="{% url 'dental:tooth_delete' te.pk %}" class="inline" data-confirm-title="Remove Tooth Condition" data-confirm-message="Remove Tooth #{{ te.tooth_number }} ({{ te.get_condition_display }})?" data-confirm-btn="Yes, Remove">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-dental">
+              <button type="submit" class="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer">Delete</button>
+            </form>
+          {% endif %}
         </span>
       {% empty %}
         <span class="text-muted-foreground">No tooth chart entries recorded yet.</span>
@@ -545,6 +564,9 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ tp.status|status_badge_classes }}">{{ tp.get_status_display }}</span>
+            {% if request.user|has_feature:'billing.create_invoice' or request.user|has_feature:'billing.orders' or request.user.is_consulting_doctor %}
+              <a href="{% url 'billing:invoice_create' %}?plan={{ tp.pk }}&next={{ next_billing_tab_url|urlencode }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-500/20">+ Bill / Extra Invoice</a>
+            {% endif %}
             {% if request.user|has_feature:'dental.clinical' %}
               <a href="{% url 'dental:plan_detail' tp.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-dental" data-modal-form data-modal-size="lg" class="px-2.5 py-1 rounded border border-input bg-background hover:bg-muted text-foreground text-[11px] font-semibold">Plan Details</a>
               <a href="{% url 'patients:dental_sitting_add' patient.pk tp.pk %}" data-modal-form data-modal-size="md" class="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 shadow-sm">+ Log Sitting</a>
@@ -578,9 +600,16 @@
               <span class="text-muted-foreground mx-1">—</span>
               <span class="font-medium text-foreground">{{ sit.stage_notes }}</span>
             </div>
-            <div class="text-[11px] text-muted-foreground">
-              {{ sit.performed_by.display_name|default:"Clinician" }}
-              {% if sit.is_completed %}<span class="ml-1 text-emerald-600 font-semibold">✓ Done</span>{% endif %}
+            <div class="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <span>{{ sit.performed_by.display_name|default:"Clinician" }}{% if sit.is_completed %}<span class="ml-1 text-emerald-600 font-semibold">✓ Done</span>{% endif %}</span>
+              {% if request.user|has_feature:'dental.clinical' %}
+                <a href="{% url 'dental:sitting_edit' sit.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-dental" data-modal-form data-modal-size="md" class="font-semibold text-primary hover:underline">Edit</a>
+                <form method="post" action="{% url 'dental:sitting_delete' sit.pk %}" class="inline" data-confirm-title="Delete Treatment Sitting" data-confirm-message="Delete Sitting #{{ sit.sitting_number }} from {{ tp.procedure_name }}? Completed sitting progress will recalculate automatically." data-confirm-btn="Yes, Delete">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-dental">
+                  <button type="submit" class="font-semibold text-rose-600 hover:underline cursor-pointer">Delete</button>
+                </form>
+              {% endif %}
             </div>
           </div>
           {% endfor %}
@@ -659,7 +688,7 @@
             <td class="py-2.5 px-3 text-[11px] text-muted-foreground">{{ lo.notes|default:"—" }}</td>
             <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ lo.status|status_badge_classes }}">{{ lo.get_status_display }}</span></td>
             {% if request.user|has_feature:'dental.lab_orders' or request.user|has_feature:'dental.clinical' %}
-              <td class="py-2.5 px-3 text-right">
+              <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
                 <form method="post" action="{% url 'dental:lab_order_status' lo.pk %}" class="inline">
                   {% csrf_token %}
                   <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-dental">
@@ -669,6 +698,10 @@
                     {% endfor %}
                   </select>
                 </form>
+                <a href="{% url 'dental:lab_order_edit' lo.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-dental" data-modal-form data-modal-size="md" class="font-semibold text-primary hover:underline">Edit</a>
+                {% if lo.status != 'DELIVERED' %}
+                  <a href="{% url 'dental:lab_order_delete' lo.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-dental" data-modal-form data-modal-size="sm" class="font-semibold text-rose-600 hover:underline">Delete</a>
+                {% endif %}
               </td>
             {% endif %}
           </tr>
@@ -693,9 +726,19 @@
           <div class="font-bold text-foreground">{{ att.title }}</div>
           {% if att.notes %}<div class="text-[11px] text-muted-foreground">{{ att.notes }}</div>{% endif %}
         </div>
-        <div class="flex items-center justify-between pt-2 border-t border-border/60 text-[11px]">
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60 text-[11px]">
           <span class="text-muted-foreground">{{ att.uploaded_at|date:"d M Y" }}</span>
-          <a href="{{ att.file.url }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">Open File →</a>
+          <div class="flex items-center gap-2">
+            {% if request.user|has_feature:'dental.clinical' %}
+              <a href="{% url 'dental:attachment_edit' att.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-dental" data-modal-form data-modal-size="sm" class="font-semibold text-slate-600 dark:text-slate-300 hover:underline">Edit</a>
+              <form method="post" action="{% url 'dental:attachment_delete' att.pk %}" class="inline" data-confirm-title="Delete Scan Attachment" data-confirm-message="Permanently delete '{{ att.title }}'?" data-confirm-btn="Yes, Delete Scan">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-dental">
+                <button type="submit" class="font-semibold text-rose-600 hover:underline cursor-pointer">Delete</button>
+              </form>
+            {% endif %}
+            <a href="{{ att.file.url }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">Open File →</a>
+          </div>
         </div>
       </div>
       {% empty %}
@@ -805,9 +848,23 @@
           <div class="font-mono text-[11px] text-foreground">K1: {{ dr.k1|default:"—" }} | K2: {{ dr.k2|default:"—" }} | AL: {{ dr.axial_length|default:"—" }} | IOL: <strong>{{ dr.iol_power|default:"—" }}</strong></div>
         {% endif %}
         {% if dr.summary %}<div class="text-muted-foreground">{{ dr.summary }}</div>{% endif %}
-        {% if dr.file %}
-          <div class="pt-1"><a href="{{ dr.file.url }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">Open Scan Report →</a></div>
-        {% endif %}
+        <div class="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border/50">
+          <div>
+            {% if dr.file %}
+              <a href="{{ dr.file.url }}" target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">Open Scan Report →</a>
+            {% endif %}
+          </div>
+          {% if request.user|has_feature:'eye.exam' or request.user|has_feature:'eye.optometry' %}
+            <div class="flex items-center gap-2 text-[11px]">
+              <a href="{% url 'ophthalmology:diagnostic_edit' dr.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-eye" data-modal-form data-modal-size="md" class="font-semibold text-primary hover:underline">Edit</a>
+              <form method="post" action="{% url 'ophthalmology:diagnostic_delete' dr.pk %}" class="inline" data-confirm-title="Delete Diagnostic Report" data-confirm-message="Permanently delete {{ dr.get_test_type_display }} ({{ dr.get_eye_side_display }})?" data-confirm-btn="Yes, Delete">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'patients:patient_detail' patient.pk %}?tab=tab-eye">
+                <button type="submit" class="font-semibold text-rose-600 hover:underline cursor-pointer">Delete</button>
+              </form>
+            </div>
+          {% endif %}
+        </div>
       </div>
       {% empty %}
       <div class="text-muted-foreground md:col-span-2">No diagnostic scans recorded yet.</div>
@@ -827,6 +884,9 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ sr.status|status_badge_classes }}">{{ sr.get_status_display }}</span>
+            {% if request.user|has_feature:'billing.create_invoice' or request.user|has_feature:'billing.orders' or request.user.is_consulting_doctor %}
+              <a href="{% url 'billing:invoice_create' %}?surgery={{ sr.pk }}&next={{ next_billing_tab_url|urlencode }}" data-modal-form data-modal-size="xl" class="px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-500/20">+ Operation Bill</a>
+            {% endif %}
             {% if request.user|has_feature:'eye.surgery' or request.user|has_feature:'eye.exam' %}
               <form method="post" action="{% url 'ophthalmology:surgery_update' sr.pk %}" class="inline">
                 {% csrf_token %}
@@ -837,6 +897,10 @@
                   {% endfor %}
                 </select>
               </form>
+              <a href="{% url 'ophthalmology:surgery_edit' sr.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-eye" data-modal-form data-modal-size="lg" class="text-[11px] font-semibold text-primary hover:underline">Edit</a>
+              {% if sr.status == 'PLANNED' or sr.status == 'CANCELLED' %}
+                <a href="{% url 'ophthalmology:surgery_delete' sr.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-eye" data-modal-form data-modal-size="sm" class="text-[11px] font-semibold text-rose-600 hover:underline">Delete</a>
+              {% endif %}
             {% endif %}
           </div>
         </div>
@@ -881,7 +945,15 @@
             Dispensed{% if rx.dispensed_by %} by {{ rx.dispensed_by.display_name }}{% endif %}{% if rx.dispensed_at %} on {{ rx.dispensed_at|date:"d M Y" }}{% endif %}{% if rx.dispense_notes %} — {{ rx.dispense_notes }}{% endif %}
           </div>
         {% endif %}
-        <a href="{% url 'prescriptions:rx_print' rx.pk %}" target="_blank" class="text-primary font-semibold hover:underline inline-block pt-1">Print Rx →</a>
+        <div class="pt-1 flex flex-wrap items-center gap-3">
+          <a href="{% url 'prescriptions:rx_print' rx.pk %}" target="_blank" class="text-primary font-semibold hover:underline">Print Rx →</a>
+          {% if rx.dispense_status == 'PENDING' %}
+            {% if request.user.is_full_developer or request.user|has_feature:'sharing.medical_rx' or rx.source_unit.code == 'DENTAL' and dental_consultations is not None and request.user|has_feature:'dental.clinical' or rx.source_unit.code == 'EYE' and eye_exams is not None and request.user|has_feature:'eye.exam' %}
+              <a href="{% url 'prescriptions:med_rx_edit' rx.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-rx" data-modal-form data-modal-size="lg" class="font-semibold text-primary hover:underline">Edit Rx</a>
+              <a href="{% url 'prescriptions:med_rx_delete' rx.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-rx" data-modal-form data-modal-size="sm" class="font-semibold text-rose-600 hover:underline">Delete</a>
+            {% endif %}
+          {% endif %}
+        </div>
       </div>
       {% empty %}<p class="text-muted-foreground">No medicine prescriptions.</p>{% endfor %}
     </div>
@@ -926,10 +998,16 @@
           </div>
           <div class="text-foreground">{{ cr.reason }}</div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ cr.status|status_badge_classes }}">{{ cr.get_status_display }}</span>
-          {% if cr.status == 'PENDING' and request.user|has_feature:'appointments.book' %}
-            <a href="{% url 'appointments:appointment_book' %}?referral={{ cr.pk }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded bg-primary text-primary-foreground text-[11px] font-semibold hover:bg-primary/90">+ Book Referral</a>
+          {% if cr.status == 'PENDING' and not cr.booked_appointment %}
+            {% if request.user|has_feature:'appointments.book' %}
+              <a href="{% url 'appointments:appointment_book' %}?referral={{ cr.pk }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded bg-primary text-primary-foreground text-[11px] font-semibold hover:bg-primary/90">+ Book Referral</a>
+            {% endif %}
+            {% if request.user.is_full_developer or request.user|has_feature:'sharing.referrals' or request.user|has_feature:'appointments.book' or request.user|has_feature:'dental.clinical' or request.user|has_feature:'eye.exam' %}
+              <a href="{% url 'prescriptions:referral_edit' cr.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-rx" data-modal-form data-modal-size="md" class="text-[11px] font-semibold text-primary hover:underline">Edit</a>
+              <a href="{% url 'prescriptions:referral_delete' cr.pk %}?next={% url 'patients:patient_detail' patient.pk %}%3Ftab%3Dtab-rx" data-modal-form data-modal-size="sm" class="text-[11px] font-semibold text-rose-600 hover:underline">Delete</a>
+            {% endif %}
           {% elif cr.booked_appointment %}
             <a href="{% url 'appointments:appointment_detail' cr.booked_appointment.pk %}" data-modal-form data-modal-size="lg" class="text-[11px] font-semibold text-primary hover:underline">{{ cr.booked_appointment.appointment_no }}</a>
           {% endif %}
@@ -986,9 +1064,18 @@
   {% if pending_orders is not None %}
   <!-- Pending Unbilled Orders -->
   <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-    <div class="py-3 px-4 bg-muted/20 border-b border-border flex justify-between items-center">
+    <div class="py-3 px-4 bg-muted/20 border-b border-border flex flex-wrap justify-between items-center gap-2">
       <span class="text-sm font-semibold">Pending Unbilled Clinical / Consultation Orders</span>
-      <span class="text-xs text-muted-foreground">{{ pending_orders|length }} pending • Total Est. ₹{{ billing_summary.pending_orders_total }}</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-xs text-muted-foreground">{{ pending_orders|length }} pending • Total Est. ₹{{ billing_summary.pending_orders_total }}</span>
+        {% if request.user|has_feature:'billing.create_invoice' %}
+          {% for blk in billing_summary.bulk_bill_unit_links %}
+            <a href="{% url 'billing:invoice_create' %}?{{ blk.query }}&next={{ next_billing_tab_url|urlencode }}" data-modal-form data-modal-size="xl" class="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 shadow-sm">
+              Bill All {{ blk.unit.name }} ({{ blk.count }} • ₹{{ blk.total }}) →
+            </a>
+          {% endfor %}
+        {% endif %}
+      </div>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full text-xs text-left border-collapse">
@@ -1012,10 +1099,14 @@
             <td class="py-2.5 px-3 font-mono">{{ ord.quantity }} × ₹{{ ord.unit_price }}{% if ord.tax_percent > 0 %} <span class="text-[10px] text-muted-foreground">(+{{ ord.tax_percent }}% tax)</span>{% endif %}</td>
             <td class="py-2.5 px-3 text-right font-mono font-bold">₹{{ ord.estimated_total }}</td>
             <td class="py-2.5 px-3">{{ ord.ordered_by.display_name|default:"Staff" }}</td>
-            <td class="py-2.5 px-3 text-right">
+            <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
+              {% if request.user|has_feature:'billing.orders' or request.user|has_feature:'billing.create_invoice' or request.user.is_consulting_doctor %}
+                <a href="{% url 'billing:order_edit' ord.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="md" class="font-semibold text-slate-600 dark:text-slate-300 hover:underline">Edit</a>
+                <a href="{% url 'billing:order_delete' ord.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="font-semibold text-red-600 dark:text-red-400 hover:underline">Remove</a>
+              {% endif %}
               {% if request.user|has_feature:'billing.create_invoice' %}
                 <a href="{% url 'billing:invoice_create' %}?orders={{ ord.pk }}" data-modal-form data-modal-size="xl" class="font-semibold text-primary hover:underline">Convert to Invoice →</a>
-              {% else %}
+              {% elif not request.user|has_feature:'billing.orders' %}
                 <span class="text-amber-600 font-semibold">Pending Billing</span>
               {% endif %}
             </td>
@@ -1033,9 +1124,11 @@
   <!-- Separate-Title Invoices Ledger -->
   <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
     <div class="py-3 px-4 bg-muted/20 border-b border-border flex justify-between items-center">
-      <span class="text-sm font-semibold">Separate-Title Billing Ledger</span>
+      <span class="text-sm font-semibold">Separate-Title Billing Ledger ({{ invoices|length }})</span>
       {% if can_open_invoice_modal %}
-      <a href="{% url 'billing:invoice_create' %}?patient={{ patient.pk }}&next={{ next_billing_tab_url|urlencode }}" data-modal-form data-modal-size="xl" class="text-xs font-semibold text-primary hover:underline">+ New Invoice</a>
+      <a href="{% url 'billing:invoice_create' %}?patient={{ patient.pk }}&next={{ next_billing_tab_url|urlencode }}" data-modal-form data-modal-size="xl" class="text-xs font-semibold text-primary hover:underline">
+        {% if request.user|has_feature:'billing.create_invoice' %}+ Add Extra Treatment / New Invoice{% else %}+ Queue Extra Treatment Charges{% endif %}
+      </a>
       {% endif %}
     </div>
     <div class="overflow-x-auto">
@@ -1055,14 +1148,23 @@
         <tbody class="divide-y divide-border">
           {% for inv in invoices %}
           <tr class="hover:bg-muted/50">
-            <td class="py-2.5 px-3 font-mono font-bold"><a href="{% url 'billing:invoice_detail' inv.pk %}" class="text-primary hover:underline">{{ inv.invoice_number }}</a></td>
+            <td class="py-2.5 px-3">
+              <a href="{% url 'billing:invoice_detail' inv.pk %}" class="font-mono font-bold text-primary hover:underline">{{ inv.invoice_number }}</a>
+              {% if inv.notes %}<div class="text-[10px] text-muted-foreground max-w-[200px] truncate" title="{{ inv.notes }}">{{ inv.notes }}</div>{% endif %}
+            </td>
             <td class="py-2.5 px-3 font-semibold">{{ inv.billing_unit.billing_title }}</td>
             <td class="py-2.5 px-3">{{ inv.invoice_date|date:"d M Y" }}</td>
             <td class="py-2.5 px-3 font-mono">₹{{ inv.net_total }}</td>
             <td class="py-2.5 px-3 font-mono text-emerald-600">₹{{ inv.paid_amount }}</td>
-            <td class="py-2.5 px-3 font-mono text-rose-600">₹{{ inv.due_amount }}</td>
+            <td class="py-2.5 px-3 font-mono text-rose-600">
+              ₹{{ inv.due_amount }}
+              {% if inv.overpaid_amount > 0 %}<div class="text-[10px] text-amber-600 font-bold">Credit ₹{{ inv.overpaid_amount }}</div>{% endif %}
+            </td>
             <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ inv.status|status_badge_classes }}">{{ inv.get_status_display }}</span></td>
             <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
+              {% if inv.can_edit_now %}
+                <a href="{% url 'billing:invoice_edit' inv.pk %}?next={{ next_billing_tab_url|urlencode }}" data-modal-form data-modal-size="xl" class="font-semibold text-slate-700 dark:text-slate-200 hover:underline">Adjust Bill</a>
+              {% endif %}
               {% if inv.due_amount > 0 %}
                 <a href="{% url 'billing:invoice_detail' inv.pk %}" class="font-semibold text-emerald-600 hover:underline">Pay Due</a>
               {% endif %}

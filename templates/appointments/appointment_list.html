@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui_tags %}
+{% load ui_tags whatsapp_tags %}
 {% block title %}Appointments & OPD Queue — {{ hospital_name }}{% endblock %}
 {% block page_title %}Appointments & Live OPD Queue{% endblock %}
 
@@ -237,9 +237,26 @@
             {% endif %}
 
             {% if apt.status not in 'COMPLETED,CANCELLED,RESCHEDULED,NO_SHOW' and request.user|has_feature:'appointments.book' %}
+              <a href="{% url 'appointments:appointment_edit' apt.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="md" class="text-slate-600 dark:text-slate-300 font-semibold hover:underline">Edit</a>
               <a href="{% url 'appointments:appointment_reschedule' apt.pk %}" data-modal-form data-modal-size="lg" class="text-primary font-semibold hover:underline">Reschedule</a>
               <button type="button" onclick="openAptReasonModal('{{ apt.pk }}', '{{ apt.appointment_no|escapejs }}', 'NO_SHOW')" class="text-amber-600 font-semibold hover:underline cursor-pointer">No-Show</button>
               <button type="button" onclick="openAptReasonModal('{{ apt.pk }}', '{{ apt.appointment_no|escapejs }}', 'CANCEL')" class="text-rose-600 font-semibold hover:underline cursor-pointer">Cancel</button>
+            {% endif %}
+            {% if apt.status in 'BOOKED,CANCELLED' and request.user|has_feature:'appointments.book' %}
+              <a href="{% url 'appointments:appointment_delete' apt.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="text-rose-600 font-semibold hover:underline">Delete</a>
+            {% endif %}
+            {% wa_can_manual 'APPOINTMENT_BOOKED' as can_wa_apt_booked %}
+            {% wa_can_manual 'WALKIN_TOKEN' as can_wa_walkin %}
+            {% wa_can_manual 'TOKEN_CALLED' as can_wa_called %}
+            {% wa_can_manual 'APPOINTMENT_COMPLETED' as can_wa_done %}
+            {% if apt.status == 'COMPLETED' and can_wa_done %}
+              <button type="button" onclick="openWhatsAppModal({eventKey:'APPOINTMENT_COMPLETED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] cursor-pointer">WhatsApp</button>
+            {% elif apt.status == 'CALLED' and can_wa_called %}
+              <button type="button" onclick="openWhatsAppModal({eventKey:'TOKEN_CALLED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] cursor-pointer">WhatsApp</button>
+            {% elif apt.token_number and can_wa_walkin %}
+              <button type="button" onclick="openWhatsAppModal({eventKey:'WALKIN_TOKEN', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] cursor-pointer">WhatsApp</button>
+            {% elif can_wa_apt_booked and apt.status != 'CANCELLED' %}
+              <button type="button" onclick="openWhatsAppModal({eventKey:'APPOINTMENT_BOOKED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] cursor-pointer">WhatsApp</button>
             {% endif %}
           </td>
         </tr>

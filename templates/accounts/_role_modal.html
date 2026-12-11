@@ -1,17 +1,23 @@
 <div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
-  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
-    <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">★</span>
-    <span>{% if is_create %}Create Dynamic Role Template{% else %}Edit Dynamic Role: {{ role_obj.name }}{% endif %}</span>
-  </h3>
+  <div>
+    <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+      <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">★</span>
+      <span>{% if is_create %}Create Dynamic Role Template{% else %}Edit Dynamic Role: {{ role_obj.name }}{% endif %}</span>
+    </h3>
+    {% if is_inline %}
+      <p class="text-[11px] text-muted-foreground mt-0.5">Save here — this popup closes automatically and selects the new role behind.</p>
+    {% endif %}
+  </div>
   {% if is_modal_popup %}
-    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+    <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
   {% else %}
     <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
   {% endif %}
 </div>
 
-<form method="post" action="{% if is_create %}{% url 'accounts:role_create' %}{% else %}{% url 'accounts:role_edit' role_obj.pk %}{% endif %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+<form method="post" action="{% if is_create %}{% url 'accounts:role_create' %}{% if is_inline %}?inline=1{% endif %}{% else %}{% url 'accounts:role_edit' role_obj.pk %}{% endif %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
   {% csrf_token %}
+  {% if is_inline %}<input type="hidden" name="inline" value="1">{% endif %}
   <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
     {% if form.non_field_errors %}
       <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600">{{ form.non_field_errors|join:", " }}</div>
@@ -39,17 +45,22 @@
 
   <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
     {% if is_modal_popup %}
-      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+      <button type="button" onclick="{% if is_inline %}FormModal.closeNested(){% else %}FormModal.close(){% endif %}" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
     {% else %}
       <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
     {% endif %}
-    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Save Dynamic Role</button>
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">{% if is_inline %}Save &amp; Select Role{% else %}Save Dynamic Role{% endif %}</button>
   </div>
 </form>
 
 <script data-modal-script>
 (function () {
-  const root = document.getElementById('globalFormModalDialog') || document;
+  const nestedRoot = document.getElementById('nestedFormModalDialog');
+  const globalRoot = document.getElementById('globalFormModalDialog');
+  const root =
+    (nestedRoot && nestedRoot.querySelector('form[action*="roles/"]')) ||
+    (globalRoot && globalRoot.querySelector('form[action*="roles/"]')) ||
+    document;
   const selectAll = root.querySelector('[data-select-all-features]');
   const clearAll = root.querySelector('[data-clear-all-features]');
   if (selectAll) selectAll.addEventListener('click', () => root.querySelectorAll('.feature-cb').forEach(c => c.checked = true));

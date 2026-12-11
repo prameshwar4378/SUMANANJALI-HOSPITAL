@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui_tags %}
+{% load ui_tags whatsapp_tags %}
 {% block title %}{{ invoice.invoice_number }} — {{ invoice.billing_unit.billing_title }}{% endblock %}
 {% block page_title %}Invoice {{ invoice.invoice_number }}{% endblock %}
 
@@ -11,13 +11,29 @@
     <span class="px-3 py-1 rounded-md text-xs font-bold bg-[#28375C] text-white">{{ invoice.billing_unit.billing_title }}</span>
     <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold border {{ invoice.status|status_badge_classes }}">{{ invoice.get_status_display }}</span>
   </div>
-  <div class="flex items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2">
+    {% if request.user|has_feature:'billing.create_invoice' %}
+      <a href="{% url 'billing:invoice_create' %}?patient={{ invoice.patient_id }}&unit={{ invoice.billing_unit_id }}{% if invoice.appointment_id %}&apt={{ invoice.appointment_id }}{% endif %}{% if invoice.doctor_id %}&doctor={{ invoice.doctor_id }}{% endif %}&next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 h-9 px-3.5 shadow-sm">+ Extra Treatment / New Invoice</a>
+    {% elif request.user|has_feature:'billing.orders' or request.user.is_consulting_doctor %}
+      <a href="{% url 'billing:invoice_create' %}?patient={{ invoice.patient_id }}&unit={{ invoice.billing_unit_id }}{% if invoice.appointment_id %}&apt={{ invoice.appointment_id }}{% endif %}{% if invoice.doctor_id %}&doctor={{ invoice.doctor_id }}{% endif %}&next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 h-9 px-3.5 shadow-sm">+ Queue Extra Treatment</a>
+    {% endif %}
+    {% if can_edit_invoice %}
+      <a href="{% url 'billing:invoice_edit' invoice.pk %}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold border border-input bg-background hover:bg-muted h-9 px-3.5 shadow-sm">Edit / Adjust Bill</a>
+    {% endif %}
     {% if invoice.status != 'CANCELLED' and request.user|has_feature:'billing.create_invoice' %}
       <button type="button" onclick="openModal('collectPaymentModal')" class="inline-flex items-center rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 h-9 px-4 shadow-sm cursor-pointer">+ Record Payment / Refund</button>
     {% endif %}
+    {% wa_can_manual 'INVOICE_CREATED' as can_wa_inv %}
+    {% if can_wa_inv and invoice.status != 'CANCELLED' %}
+      <button type="button" onclick="openWhatsAppModal({eventKey:'INVOICE_CREATED', entityType:'INVOICE', entityId:'{{ invoice.pk }}'})" class="inline-flex items-center rounded-md text-xs font-semibold bg-[#075E54] text-white hover:bg-[#064e46] h-9 px-3.5 shadow-sm cursor-pointer">WhatsApp Bill</button>
+    {% endif %}
+    {% wa_can_manual 'DUE_REMINDER' as can_wa_due %}
+    {% if can_wa_due and invoice.due_amount > 0 and invoice.status != 'CANCELLED' %}
+      <button type="button" onclick="openWhatsAppModal({eventKey:'DUE_REMINDER', entityType:'INVOICE', entityId:'{{ invoice.pk }}'})" class="inline-flex items-center rounded-md text-xs font-semibold border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 h-9 px-3.5 cursor-pointer">WhatsApp Due Reminder</button>
+    {% endif %}
     <a href="{% url 'billing:invoice_print' invoice.pk %}" target="_blank" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">Print Receipt</a>
     {% if invoice.status != 'CANCELLED' and request.user|has_feature:'billing.cancel_invoice' %}
-      <form method="post" action="{% url 'billing:invoice_cancel' invoice.pk %}" onsubmit="return confirm('Cancel invoice {{ invoice.invoice_number }}?')">
+      <form method="post" action="{% url 'billing:invoice_cancel' invoice.pk %}" data-confirm-title="Cancel Invoice" data-confirm-message="Cancel invoice {{ invoice.invoice_number }} (₹{{ invoice.net_total }})? Pending items linked to it will be released." data-confirm-btn="Yes, Cancel Invoice">
         {% csrf_token %}
         <button type="submit" class="inline-flex items-center rounded-md text-xs font-semibold border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 h-9 px-3.5 cursor-pointer">Cancel Invoice</button>
       </form>
@@ -58,6 +74,12 @@
       <div><div class="text-muted-foreground">UHID</div><div class="font-mono font-bold">{{ invoice.patient.uhid }}</div></div>
       <div><div class="text-muted-foreground">Invoice Date</div><div class="font-semibold">{{ invoice.invoice_date|date:"d M Y" }}</div></div>
       <div><div class="text-muted-foreground">Doctor</div><div>{{ invoice.doctor|default:"—" }}</div></div>
+      {% if invoice.notes %}
+      <div class="col-span-2 sm:col-span-4 pt-2 border-t border-border/70">
+        <span class="text-muted-foreground font-semibold">Treatment / OT Notes:</span>
+        <span class="text-foreground">{{ invoice.notes }}</span>
+      </div>
+      {% endif %}
     </div>
 
     <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
@@ -93,6 +115,9 @@
         <div class="text-amber-600 font-semibold">Refunded: ₹{{ invoice.refunded_amount }}</div>
         {% endif %}
         <div class="text-rose-600 font-extrabold text-sm">Balance Due: ₹{{ invoice.due_amount }}</div>
+        {% if overpaid_amount > 0 %}
+          <div class="text-amber-700 dark:text-amber-300 font-bold text-xs">Excess Paid / Refund Credit Due: ₹{{ overpaid_amount }}</div>
+        {% endif %}
       </div>
     </div>
 
@@ -112,7 +137,8 @@
             <th class="py-2 px-3">Ref / Notes</th>
             <th class="py-2 px-3">Received By</th>
             <th class="py-2 px-3 text-right">Amount</th>
-            {% if can_modify_payments %}<th class="py-2 px-3 text-right">Action</th>{% endif %}
+            {% wa_can_manual 'PAYMENT_RECEIPT' as can_wa_rcpt %}
+            {% if can_modify_payments or can_wa_rcpt %}<th class="py-2 px-3 text-right">Action</th>{% endif %}
           </tr>
         </thead>
         <tbody class="divide-y divide-border">
@@ -136,17 +162,22 @@
             <td class="py-2 px-3 text-right font-mono font-bold">
               {% if tx.transaction_type == 'REFUND' %}<span class="text-amber-600">-₹{{ tx.amount }}</span>{% else %}₹{{ tx.amount }}{% endif %}
             </td>
-            {% if can_modify_payments %}
-            <td class="py-2 px-3 text-right">
-              <form method="post" action="{% url 'billing:transaction_delete' invoice.pk tx.pk %}" class="inline" onsubmit="return confirm('Remove receipt {{ tx.receipt_number }} (₹{{ tx.amount }}) and recalculate invoice balance?')">
-                {% csrf_token %}
-                <button type="submit" class="px-2 py-1 rounded border border-rose-500/30 text-[11px] font-medium text-rose-600 hover:bg-rose-500/10 cursor-pointer">Remove</button>
-              </form>
+            {% if can_modify_payments or can_wa_rcpt %}
+            <td class="py-2 px-3 text-right whitespace-nowrap space-x-1.5">
+              {% if can_wa_rcpt and tx.transaction_type != 'REFUND' %}
+                <button type="button" onclick="openWhatsAppModal({eventKey:'PAYMENT_RECEIPT', entityType:'PAYMENT', entityId:'{{ tx.pk }}'})" class="px-2 py-1 rounded bg-emerald-600/15 border border-emerald-500/30 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600/25 cursor-pointer">WhatsApp Receipt</button>
+              {% endif %}
+              {% if can_modify_payments %}
+                <form method="post" action="{% url 'billing:transaction_delete' invoice.pk tx.pk %}" class="inline" data-confirm-title="Remove Payment Receipt" data-confirm-message="Remove receipt {{ tx.receipt_number }} (₹{{ tx.amount }}) and recalculate invoice balance?" data-confirm-btn="Yes, Remove Receipt">
+                  {% csrf_token %}
+                  <button type="submit" class="px-2 py-1 rounded border border-rose-500/30 text-[11px] font-medium text-rose-600 hover:bg-rose-500/10 cursor-pointer">Remove</button>
+                </form>
+              {% endif %}
             </td>
             {% endif %}
           </tr>
           {% empty %}
-          <tr><td colspan="{% if can_modify_payments %}8{% else %}7{% endif %}" class="py-4 text-center text-muted-foreground">No payments recorded yet.</td></tr>
+          <tr><td colspan="{% if can_modify_payments or can_wa_rcpt %}8{% else %}7{% endif %}" class="py-4 text-center text-muted-foreground">No payments recorded yet.</td></tr>
           {% endfor %}
         </tbody>
         {% if invoice.payments.all %}
@@ -156,7 +187,7 @@
               Net Collected ({{ invoice.payments.all|length }} receipt{{ invoice.payments.all|length|pluralize }}{% if invoice.refunded_amount > 0 %}, less ₹{{ invoice.refunded_amount }} refunded{% endif %}):
             </td>
             <td class="py-2.5 px-3 text-right font-mono font-extrabold text-emerald-600">₹{{ invoice.paid_amount }}</td>
-            {% if can_modify_payments %}<td></td>{% endif %}
+            {% if can_modify_payments or can_wa_rcpt %}<td></td>{% endif %}
           </tr>
         </tfoot>
         {% endif %}

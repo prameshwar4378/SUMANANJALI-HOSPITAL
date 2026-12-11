@@ -115,3 +115,11 @@ class PatientAllergyForm(StyledModelForm):
     class Meta:
         model = PatientAllergy
         fields = ["allergen_name", "category", "severity", "reaction_notes"]
+
+
+class PatientAllergyEditForm(StyledModelForm):
+    """Edit an existing allergy entry including active status."""
+
+    class Meta:
+        model = PatientAllergy
+        fields = ["allergen_name", "category", "severity", "reaction_notes", "is_active"]

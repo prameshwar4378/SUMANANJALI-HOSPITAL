@@ -1,0 +1,109 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+      <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">U</span>
+      <span>Staff Account Details: {{ staff_obj.display_name }}</span>
+    </h3>
+    <p class="text-[11px] text-muted-foreground mt-0.5 font-mono">@{{ staff_obj.username }} • {{ staff_obj.get_role_display }}</p>
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close (Esc)">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4 text-xs">
+  <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 p-3.5">
+    <div class="space-y-0.5">
+      <div class="text-sm font-bold text-foreground">{{ staff_obj.display_name }}</div>
+      <div class="text-[11px] text-muted-foreground">
+        {% if staff_obj.custom_role %}Template: <strong class="text-foreground">{{ staff_obj.custom_role.name }}</strong>{% else %}Custom Access Profile{% endif %}
+        {% if staff_obj.override_role_features %} • <span class="text-amber-600 font-semibold">Custom Overrides Enabled</span>{% endif %}
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5">
+      {% if staff_obj.is_full_developer %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">Developer / Master Admin</span>
+      {% endif %}
+      {% if staff_obj.is_consulting_doctor %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">Consulting Doctor</span>
+      {% endif %}
+      {% if staff_obj.is_active %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">Active</span>
+      {% else %}
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/20">Inactive</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <div class="rounded-lg border border-border p-3 space-y-1.5">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Contact &amp; Credentials</div>
+      <div><span class="text-muted-foreground">Mobile:</span> <strong class="font-mono">{{ staff_obj.phone|default:"—" }}</strong></div>
+      <div><span class="text-muted-foreground">Email:</span> <strong>{{ staff_obj.email|default:"—" }}</strong></div>
+      <div><span class="text-muted-foreground">Qualification:</span> <strong>{{ staff_obj.qualification|default:"—" }}</strong></div>
+      <div><span class="text-muted-foreground">Council Reg. No.:</span> <strong class="font-mono">{{ staff_obj.registration_number|default:"—" }}</strong></div>
+    </div>
+
+    <div class="rounded-lg border border-border p-3 space-y-1.5">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Billing &amp; Unit Scope</div>
+      <div><span class="text-muted-foreground">Consultation Fee:</span> <strong class="font-mono">₹{{ staff_obj.consultation_fee }}</strong></div>
+      <div><span class="text-muted-foreground">Max Discount Allowed:</span> <strong class="font-mono">{{ staff_obj.max_discount_percent }}%</strong></div>
+      <div class="pt-0.5">
+        <span class="text-muted-foreground block mb-1">Assigned Hospital Units:</span>
+        {% if staff_obj.is_full_developer %}
+          <span class="inline-flex px-2 py-0.5 rounded bg-purple-500/15 text-purple-700 dark:text-purple-300 text-[11px] font-semibold">All Units (Developer)</span>
+        {% else %}
+          <div class="flex flex-wrap gap-1">
+            {% for u in staff_obj.assigned_units.all %}
+              <span class="inline-flex px-2 py-0.5 rounded bg-muted text-foreground text-[11px] font-semibold">{{ u.name }}</span>
+            {% empty %}
+              <span class="text-muted-foreground">No units assigned</span>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="rounded-lg border border-border p-3 space-y-2">
+    <div class="flex items-center justify-between">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Enabled Features ({{ active_feature_count }})</span>
+      <span class="text-[11px] text-muted-foreground">Last login: {{ staff_obj.last_login|date:"d M Y H:i"|default:"Never" }}</span>
+    </div>
+    {% if grouped_features %}
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {% for group_name, items in grouped_features %}
+          <div class="rounded border border-border bg-muted/15 p-2 space-y-1">
+            <div class="text-[11px] font-bold text-foreground">{{ group_name }}</div>
+            <div class="flex flex-wrap gap-1">
+              {% for fk, flabel in items %}
+                <span class="px-1.5 py-0.5 rounded bg-background border border-border text-[10px]">{{ flabel }}</span>
+              {% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-muted-foreground">No active features assigned.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="px-5 py-3 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+  <div class="flex items-center gap-2">
+    {% if can_delete %}
+      <a href="{% url 'accounts:staff_delete' staff_obj.pk %}?next={{ next_url|urlencode }}" {% if is_modal_popup %}data-modal-form data-modal-size="md"{% endif %} class="inline-flex items-center h-9 px-3.5 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold">Delete</a>
+    {% endif %}
+  </div>
+  <div class="flex items-center gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Close</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Back</a>
+    {% endif %}
+    <a href="{% url 'accounts:staff_edit' staff_obj.pk %}?next={{ next_url|urlencode }}" {% if is_modal_popup %}data-modal-form data-modal-size="xl"{% endif %} class="inline-flex items-center h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold shadow-sm">Edit Access</a>
+  </div>
+</div>

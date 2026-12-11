@@ -1,0 +1,236 @@
+<!-- Top KPI Cards + Internal Sub-Tabs for WhatsApp Settings -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Bridge Status</div>
+    <div id="kpiBridgeState" class="text-lg font-extrabold mt-1 {% if health.status == 'READY' %}text-emerald-600{% elif health.status == 'QR_READY' %}text-amber-600{% else %}text-rose-600{% endif %}">
+      {{ health.status|default:"OFFLINE" }}
+    </div>
+    <div id="kpiBridgeMeta" class="text-[11px] text-muted-foreground mt-0.5 truncate">{{ health.endpoint|default:config.bridge_endpoint }}</div>
+  </div>
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Dispatch Mode</div>
+    <div class="text-lg font-extrabold text-primary mt-1">{{ config.get_dispatch_mode_display|truncatechars:22 }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">{{ config.get_provider_display|truncatechars:28 }}</div>
+  </div>
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-600">Delivered</div>
+    <div class="text-2xl font-extrabold text-emerald-600 mt-1">{{ sent_count }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">Total logged: {{ logs_count }}</div>
+  </div>
+  <div class="bg-card border border-border rounded-xl p-3.5 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-rose-600">Failed</div>
+    <div class="text-2xl font-extrabold text-rose-600 mt-1">{{ failed_count }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">Review or retry in Activity Logs</div>
+  </div>
+</div>
+
+<!-- Internal Sub-View Switcher inside WhatsApp & SMS Tab -->
+<div class="flex flex-wrap items-center gap-2 bg-card border border-border rounded-xl p-2 shadow-sm">
+  <button type="button" id="waSubBtnBridge" onclick="switchWaSubTab('bridge')" class="px-3 py-1.5 rounded-md text-xs font-semibold bg-primary text-primary-foreground shadow-sm cursor-pointer">
+    QR Login &amp; Global Dispatch
+  </button>
+  <button type="button" id="waSubBtnTemplates" onclick="switchWaSubTab('templates')" class="px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer">
+    Message Templates ({{ templates_list|length }})
+  </button>
+</div>
+
+<!-- Sub-Section 1: QR Login + Global Config -->
+<div id="waSubBridge" class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+  <div class="xl:col-span-5 space-y-4">
+    <div class="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-border bg-[#075E54] text-white flex items-center justify-between gap-2">
+        <div class="font-bold text-xs">WhatsApp Web QR Login Console</div>
+        <button type="button" onclick="pollWaBridgeHealth()" class="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-[11px] font-semibold cursor-pointer">Refresh Status</button>
+      </div>
+
+      <div class="p-4 space-y-3 text-xs">
+        <div id="qrStatusBanner" class="rounded-lg border p-3 text-xs">
+          {% if health.status == 'READY' %}
+            <span class="font-bold text-emerald-600">Connected &amp; Active</span> — {{ health.connectedName|default:"WhatsApp Account" }} ({{ health.connectedPhone|default:"" }})
+          {% elif health.status == 'QR_READY' %}
+            <span class="font-bold text-amber-600">QR Code Ready</span> — Open WhatsApp on your phone → Linked Devices → Link a Device.
+          {% elif health.status == 'INITIALIZING' or health.status == 'AUTHENTICATING' %}
+            <span class="font-bold text-blue-600">{{ health.status }}</span> — Launching local WhatsApp Web session...
+          {% else %}
+            <span class="font-bold text-rose-600">Bridge Offline</span> — Launch <code class="px-1 py-0.5 rounded bg-muted">start_whatsapp_bridge.bat</code> on this PC/server.
+          {% endif %}
+        </div>
+
+        <div id="waQrStage" class="border border-dashed border-border rounded-xl p-5 flex flex-col items-center justify-center text-center min-h-[220px] bg-muted/20">
+          <div id="waQrConnectedBox" class="{% if health.status != 'READY' %}hidden{% endif %} space-y-2">
+            <div class="w-12 h-12 mx-auto rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center text-xl font-extrabold">✓</div>
+            <div class="text-sm font-bold text-emerald-700 dark:text-emerald-300" id="waConnectedAccountName">{{ health.connectedName|default:"WhatsApp Linked" }}</div>
+            <div class="font-mono text-xs text-muted-foreground" id="waConnectedPhone">{{ health.connectedPhone|default:"" }}</div>
+          </div>
+
+          <div id="waQrImageBox" class="{% if health.status != 'QR_READY' %}hidden{% endif %} space-y-2">
+            <img id="waQrImg" src="{% if health.status == 'QR_READY' %}{% if health.qrDataUrl %}{{ health.qrDataUrl }}{% else %}{% url 'notifications:bridge_qr_image' %}{% endif %}{% endif %}" alt="Scan WhatsApp QR" class="w-48 h-48 mx-auto rounded-lg border border-border bg-white p-2 shadow-sm object-contain" />
+            <p class="text-[11px] text-muted-foreground">Open WhatsApp → Linked Devices → Link a Device to scan.</p>
+          </div>
+
+          <div id="waQrOfflineBox" class="{% if health.status == 'READY' or health.status == 'QR_READY' %}hidden{% endif %} space-y-2 max-w-sm">
+            <div class="text-sm font-bold text-foreground" id="waOfflineTitle">
+              {% if health.status == 'INITIALIZING' or health.status == 'AUTHENTICATING' %}
+                Bridge Starting Up...
+              {% elif health.status == 'DISCONNECTED' %}
+                WhatsApp Engine Disconnected
+              {% elif health.status == 'AUTH_ERROR' %}
+                Bridge Auth Token Mismatch
+              {% else %}
+                Local WhatsApp Bridge Is Not Running
+              {% endif %}
+            </div>
+            <p class="text-[11px] text-muted-foreground leading-relaxed" id="waOfflineHint">
+              {% if health.status == 'INITIALIZING' or health.status == 'AUTHENTICATING' %}
+                {{ health.loadingMessage|default:"Loading WhatsApp Web session and generating QR code..." }}
+              {% elif health.status == 'DISCONNECTED' %}
+                {{ health.error|default:"Connection was interrupted." }} Click <strong>Restart Bridge</strong> (or <strong>Unlink / Switch Account</strong> to force a fresh QR code).
+              {% else %}
+                Double-click <code class="px-1.5 py-0.5 rounded bg-muted font-mono text-foreground">start_whatsapp_bridge.bat</code> in your Sumanajali Hospital folder, then click <strong>Refresh Status</strong>.
+              {% endif %}
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="triggerBridgeLifecycle('restart')" class="h-8 px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer">
+            Restart Bridge
+          </button>
+          <button type="button" onclick="openUnlinkConfirmModal()" class="h-8 px-3 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer">
+            Unlink / Switch Account
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3 text-xs">
+      <h3 class="text-sm font-bold text-foreground">Send Live Test WhatsApp</h3>
+      <div id="waTestAlert" class="hidden rounded-lg border p-2.5 text-xs font-medium"></div>
+      <div>
+        <label for="testPhoneInput" class="block text-[11px] font-semibold text-muted-foreground mb-1">Test Mobile Number</label>
+        <input id="testPhoneInput" type="text" placeholder="e.g. 7776824564" class="w-full h-9 px-3 rounded-md border border-input bg-background text-xs font-mono" />
+      </div>
+      <div>
+        <label for="testMessageInput" class="block text-[11px] font-semibold text-muted-foreground mb-1">Custom Test Message (optional)</label>
+        <textarea id="testMessageInput" rows="2" placeholder="Leave blank for standard test message..." class="w-full p-2.5 rounded-md border border-input bg-background text-xs"></textarea>
+      </div>
+      <div class="flex justify-end">
+        <button type="button" id="waTestSendBtn" onclick="sendTestWhatsApp()" class="h-9 px-4 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm cursor-pointer">
+          Send Test Message
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="xl:col-span-7">
+    <form method="post" action="{% url 'core:settings' %}?tab=whatsapp" class="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+      {% csrf_token %}
+      <input type="hidden" name="settings_tab" value="whatsapp">
+      <div class="px-4 py-3 border-b border-border bg-muted/20">
+        <h3 class="text-sm font-bold text-foreground">Global Automation &amp; Gateway Configuration</h3>
+        <p class="text-[11px] text-muted-foreground">Set default Automatic, Manual, Both, or Disabled delivery rules across all hospital workflows.</p>
+      </div>
+
+      <div class="p-4 space-y-3.5 text-xs">
+        {% if wa_form.non_field_errors %}
+          <div class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-rose-600">{{ wa_form.non_field_errors|join:", " }}</div>
+        {% endif %}
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {% for field in wa_form %}
+            <div class="{% if field.name in 'is_enabled,notify_emergency_contact' %}sm:col-span-2 flex items-start gap-2.5 p-3 rounded-lg border border-border bg-muted/15{% endif %}">
+              {% if field.name in 'is_enabled,notify_emergency_contact' %}
+                <div class="pt-0.5">{{ field }}</div>
+                <div>
+                  <label for="{{ field.id_for_label }}" class="font-bold text-foreground cursor-pointer">{{ field.label }}</label>
+                  {% if field.help_text %}<div class="text-[11px] text-muted-foreground mt-0.5">{{ field.help_text }}</div>{% endif %}
+                </div>
+              {% else %}
+                <label for="{{ field.id_for_label }}" class="block text-[11px] font-semibold text-foreground mb-1">{{ field.label }}</label>
+                {{ field }}
+                {% if field.help_text %}<div class="text-[10px] text-muted-foreground mt-1">{{ field.help_text }}</div>{% endif %}
+              {% endif %}
+              {% if field.errors %}<div class="text-[11px] text-rose-600 mt-1">{{ field.errors|join:", " }}</div>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="px-4 py-3 border-t border-border bg-muted/20 flex items-center justify-end">
+        <button type="submit" class="h-9 px-5 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold shadow-sm cursor-pointer">
+          Save WhatsApp Settings
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Sub-Section 2: Editable Templates -->
+<div id="waSubTemplates" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-4">
+  {% for tpl in templates_list %}
+  <div id="tplCard-{{ tpl.pk }}" class="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col">
+    <div class="px-4 py-3 border-b border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="font-bold text-sm text-foreground truncate">{{ tpl.title }}</div>
+        <div class="text-[11px] text-muted-foreground">{{ tpl.description }}</div>
+      </div>
+      <span class="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono text-[10px] font-bold shrink-0">{{ tpl.event_key }}</span>
+    </div>
+
+    <div class="p-4 space-y-3 text-xs flex-1 flex flex-col">
+      <div id="tplFeedback-{{ tpl.pk }}" class="hidden rounded-md border p-2 text-[11px] font-medium"></div>
+
+      <div>
+        <label class="block text-[11px] font-semibold text-muted-foreground mb-1">Per-Event Delivery Mode</label>
+        <select id="tplMode-{{ tpl.pk }}" class="w-full h-9 px-2.5 rounded-md border border-input bg-background text-xs">
+          {% for val, lbl in tpl.DELIVERY_MODE_CHOICES %}
+            <option value="{{ val }}" {% if tpl.delivery_mode == val %}selected{% endif %}>{{ lbl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="flex-1 flex flex-col">
+        <label class="block text-[11px] font-semibold text-muted-foreground mb-1">Message Template Body</label>
+        <textarea id="tplBody-{{ tpl.pk }}" rows="7" class="w-full p-2.5 rounded-lg border border-input bg-background text-xs font-mono leading-relaxed flex-1">{{ tpl.body_template }}</textarea>
+      </div>
+
+      <div class="rounded-lg border border-border bg-muted/20 p-2.5">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Available Variables</div>
+        <div class="font-mono text-[11px] text-primary break-words">{{ tpl.available_variables }}</div>
+      </div>
+
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button type="button" onclick="openResetTplModal({{ tpl.pk }}, '{{ tpl.title|escapejs }}')" class="h-8 px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">
+          Reset Default
+        </button>
+        <button type="button" onclick="saveTemplate({{ tpl.pk }})" class="h-8 px-4 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold shadow-sm cursor-pointer">
+          Save Template
+        </button>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Modals for WhatsApp Tab -->
+<div id="waUnlinkConfirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+  <div class="w-full max-w-md rounded-xl border border-border bg-card text-foreground shadow-2xl p-5 space-y-4 text-xs">
+    <div class="text-sm font-bold text-rose-600">Unlink Linked WhatsApp Account?</div>
+    <p class="text-muted-foreground leading-relaxed">This signs out the currently linked hospital WhatsApp device and clears local session authentication so you can scan a new QR code.</p>
+    <div class="flex justify-end gap-2">
+      <button type="button" onclick="closeModal('waUnlinkConfirmModal')" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted font-medium cursor-pointer">Cancel</button>
+      <button type="button" onclick="confirmUnlinkBridge()" class="h-9 px-4 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer">Yes, Unlink Device</button>
+    </div>
+  </div>
+</div>
+
+<div id="waResetTplModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+  <div class="w-full max-w-md rounded-xl border border-border bg-card text-foreground shadow-2xl p-5 space-y-4 text-xs">
+    <div class="text-sm font-bold text-foreground">Restore Default Template?</div>
+    <p id="waResetTplText" class="text-muted-foreground leading-relaxed">Restore the factory default message text and 'Use Global Setting' mode?</p>
+    <div class="flex justify-end gap-2">
+      <button type="button" onclick="closeModal('waResetTplModal')" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted font-medium cursor-pointer">Cancel</button>
+      <button type="button" onclick="confirmResetTemplate()" class="h-9 px-4 rounded-md bg-primary text-primary-foreground font-semibold cursor-pointer">Restore Default</button>
+    </div>
+  </div>
+</div>

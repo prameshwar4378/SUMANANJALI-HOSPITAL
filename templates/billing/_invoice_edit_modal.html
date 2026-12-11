@@ -1,0 +1,307 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+      <span class="w-6 h-6 rounded-md bg-primary/10 text-primary inline-flex items-center justify-center text-xs font-extrabold">₹</span>
+      <span>Edit Unpaid Invoice: {{ invoice.invoice_number }}</span>
+    </h3>
+    <p class="text-[11px] text-muted-foreground mt-0.5">{{ invoice.patient.full_name }} ({{ invoice.patient.uhid }}) • {{ invoice.billing_unit.billing_title }}</p>
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% url 'billing:invoice_edit' invoice.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4 text-xs">
+    {% if not is_editable %}
+      <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 text-amber-800 dark:text-amber-300">
+        <strong>Locked Invoice ({{ invoice.get_status_display }}):</strong> Only <strong>Unpaid</strong> invoices with zero payment receipts can be edited.
+      </div>
+    {% elif is_post_payment_revision %}
+      <div class="rounded-lg border border-sky-500/40 bg-sky-500/10 p-3 text-sky-900 dark:text-sky-200">
+        <strong>Doctor / Admin Revision ({{ invoice.get_status_display }} • Paid ₹{{ invoice.paid_amount }}):</strong> Adjusting item prices or items recalculates the invoice Balance Due (or Refundable Credit if decreased below ₹{{ invoice.paid_amount }}).
+      </div>
+    {% endif %}
+    {% if error_message %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 font-semibold text-rose-600">{{ error_message }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5 rounded-lg border border-border bg-muted/20 p-3">
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Billing Unit (Fixed)</div>
+        <div class="font-bold text-foreground mt-0.5">{{ invoice.billing_unit.billing_title }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase text-muted-foreground">Patient (Fixed)</div>
+        <div class="font-bold text-foreground mt-0.5">{{ invoice.patient.full_name }} ({{ invoice.patient.uhid }})</div>
+      </div>
+      <div class="space-y-1">
+        <label class="block text-xs font-semibold">Consulting Doctor (Optional)</label>
+        <select name="doctor" id="invEditDoctorSelect" class="w-full h-9 text-xs font-medium">
+          <option value="">-- Select Doctor --</option>
+          {% for d in doctors %}
+            <option value="{{ d.pk }}" {% if selected_doctor_id == d.pk %}selected{% endif %}>{{ d.display_name }} ({{ d.get_role_display }})</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    {% if is_editable and unbilled_orders_count > 0 %}
+    <div id="editPendingOrdersBanner" class="rounded-lg border border-sky-500/35 bg-sky-500/10 px-3.5 py-2 text-sky-900 dark:text-sky-200 flex flex-wrap items-center justify-between gap-2">
+      <span>Patient also has <strong>{{ unbilled_orders_count }}</strong> unbilled pending order(s) in {{ invoice.billing_unit.name }}. Pull them into this invoice or keep them for a separate bill.</span>
+      <button type="button" id="pullPendingIntoEditBtn" class="px-2.5 py-1 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold cursor-pointer shrink-0">+ Pull Pending ({{ unbilled_orders_count }})</button>
+    </div>
+    {% endif %}
+
+    <div class="border border-border rounded-xl overflow-hidden">
+      <div class="py-2 px-3.5 bg-muted/20 border-b border-border flex items-center justify-between">
+        <span class="text-xs font-bold">Invoice Line Items</span>
+        <span class="text-[11px] text-muted-foreground hidden sm:inline">Search catalog service or edit description, qty, price &amp; tax</span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-[#28375C] text-white">
+            <tr>
+              <th class="py-2 px-2.5 w-56">Catalog Service</th>
+              <th class="py-2 px-2.5">Description *</th>
+              <th class="py-2 px-2.5 w-16">Qty</th>
+              <th class="py-2 px-2.5 w-24">Price (₹)</th>
+              <th class="py-2 px-2.5 w-16">Tax %</th>
+              <th class="py-2 px-2.5 w-24 text-right">Total</th>
+              <th class="py-2 px-2 w-8"></th>
+            </tr>
+          </thead>
+          <tbody id="editInvLinesBody" class="divide-y divide-border">
+            {% for it in editable_lines %}
+            <tr class="edit-inv-row">
+              <td class="p-1.5 min-w-[220px]">
+                <input type="hidden" name="row_order_id" value="{{ it.row_order_id|default:'' }}">
+                <select name="item_service_id" class="edit-srv-select w-full h-8 rounded border border-input bg-background px-2 text-xs">
+                  {% if it.service_item_id %}
+                    <option value="{{ it.service_item_id }}" selected>{{ it.service_name }}</option>
+                  {% else %}
+                    <option value="" selected>-- Custom / Select --</option>
+                  {% endif %}
+                </select>
+              </td>
+              <td class="p-1.5"><input type="text" name="item_description" value="{{ it.description }}" required class="w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+              <td class="p-1.5"><input type="number" name="item_quantity" value="{{ it.quantity }}" min="1" class="qty-input w-full h-8 rounded border border-input bg-background px-2 text-xs text-center" /></td>
+              <td class="p-1.5"><input type="number" name="item_price" value="{{ it.unit_price }}" step="0.01" min="0" class="price-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+              <td class="p-1.5"><input type="number" name="item_tax" value="{{ it.tax_percent }}" step="0.01" min="0" class="tax-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+              <td class="p-1.5 text-right font-mono font-bold line-total">₹{{ it.line_total }}</td>
+              <td class="p-1.5 text-center"><button type="button" data-remove-row class="text-rose-600 font-bold cursor-pointer">✕</button></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if is_editable %}
+      <div class="px-2.5 py-2 bg-muted/15 border-t border-border flex items-center justify-between gap-2">
+        <button type="button" id="editAddLineBtn" class="inline-flex items-center gap-1 rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3.5 cursor-pointer shadow-sm">+ Add Row</button>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="p-3.5 rounded-lg border border-border bg-muted/20 space-y-2.5">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block font-semibold mb-1">Discount (₹)</label>
+            <input type="number" step="0.01" min="0" name="discount_amount" id="editDiscountInput" value="{{ discount_amount }}" class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Discount Reason</label>
+            <input type="text" name="discount_reason" value="{{ discount_reason }}" placeholder="Optional..." class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">Invoice Notes</label>
+          <textarea name="notes" rows="2" class="w-full rounded border border-input bg-background p-2 text-xs">{{ notes_val }}</textarea>
+        </div>
+      </div>
+
+      <div class="p-3.5 rounded-lg border border-border bg-muted/20 space-y-1.5 flex flex-col justify-center">
+        <div class="flex justify-between"><span>Subtotal:</span><span class="font-mono" id="editSubDisplay">₹{{ invoice.subtotal }}</span></div>
+        <div class="flex justify-between"><span>Tax:</span><span class="font-mono" id="editTaxDisplay">₹{{ invoice.tax_amount }}</span></div>
+        <div class="flex justify-between"><span>Discount:</span><span class="font-mono text-rose-600" id="editDiscDisplay">-₹{{ invoice.discount_amount }}</span></div>
+        <div class="flex justify-between text-sm font-extrabold border-t border-border pt-2"><span>Updated Net Due:</span><span class="font-mono text-primary" id="editNetDisplay">₹{{ invoice.net_total }}</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    {% if is_editable %}
+      <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Save Invoice Changes</button>
+    {% endif %}
+  </div>
+</form>
+
+<script data-modal-script>
+(async function () {
+  const root = document.getElementById('globalFormModalDialog') || document;
+  const tbody = root.querySelector('#editInvLinesBody');
+  const discountInput = root.querySelector('#editDiscountInput');
+  const addLineBtn = root.querySelector('#editAddLineBtn');
+  const unitId = "{{ invoice.billing_unit_id }}";
+  const canQuickAddService = {% if request.user|has_feature:'billing.services' %}true{% else %}false{% endif %};
+  const serviceQuickAddUrl = "{% url 'billing:service_create' %}?inline=1&unit=" + unitId;
+  let unitServices = [
+    {% for s in unit_services %}
+    { id: "{{ s.pk }}", code: "{{ s.code|escapejs }}", name: "{{ s.name|escapejs }}", price: "{{ s.default_price }}", tax: "{{ s.tax_percent }}" },
+    {% endfor %}
+  ];
+
+  function populateServiceOptions(sel, keepVal) {
+    if (canQuickAddService) {
+      sel.dataset.quickAddUrl = serviceQuickAddUrl;
+      sel.dataset.quickAddLabel = 'Add New Catalogue Service';
+      sel.dataset.quickAddSize = 'md';
+    }
+    sel.innerHTML = '<option value="">-- Custom / Select --</option>';
+    unitServices.forEach(s => {
+      const o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = `${s.name} (₹${s.price})`;
+      o.dataset.name = s.name;
+      o.dataset.price = s.price;
+      o.dataset.tax = s.tax;
+      o.dataset.search = s.code || '';
+      if (String(s.id) === String(keepVal)) o.selected = true;
+      sel.appendChild(o);
+    });
+    if (window.SearchableSelect) {
+      if (!sel._searchableInstance) window.SearchableSelect.upgrade(sel);
+      window.SearchableSelect.refresh(sel);
+    }
+  }
+
+  if (tbody) {
+    tbody.addEventListener('searchable-select:quick-added', (e) => {
+      const sel = e.target && e.target.classList && e.target.classList.contains('edit-srv-select') ? e.target : null;
+      const rec = e.detail && e.detail.record;
+      if (!sel || !rec || rec.id == null) return;
+      e.preventDefault();
+      if (!unitServices.some(s => String(s.id) === String(rec.id))) {
+        unitServices.push({ id: String(rec.id), code: rec.code || '', name: rec.name || '', price: rec.price || '0', tax: rec.tax || '0' });
+      }
+      root.querySelectorAll('.edit-srv-select').forEach((other) => {
+        const keep = other === sel ? String(rec.id) : other.value;
+        populateServiceOptions(other, keep);
+      });
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+
+  function bindRowEvents(tr) {
+    const srvSel = tr.querySelector('.edit-srv-select');
+    if (srvSel) {
+      populateServiceOptions(srvSel, srvSel.value);
+      srvSel.addEventListener('change', () => {
+        const opt = srvSel.options[srvSel.selectedIndex];
+        if (opt && opt.value) {
+          tr.querySelector('input[name="item_description"]').value = opt.dataset.name || '';
+          tr.querySelector('.price-input').value = opt.dataset.price || 0;
+          tr.querySelector('.tax-input').value = opt.dataset.tax || 0;
+        }
+        recalc();
+      });
+    }
+    tr.querySelectorAll('input').forEach(inp => inp.addEventListener('input', recalc));
+    const rmBtn = tr.querySelector('[data-remove-row]');
+    if (rmBtn) {
+      rmBtn.addEventListener('click', () => {
+        if (tbody.querySelectorAll('.edit-inv-row').length > 1) {
+          tr.remove();
+          recalc();
+        }
+      });
+    }
+  }
+
+  function addRow(prefill = null) {
+    const tr = document.createElement('tr');
+    tr.className = 'edit-inv-row';
+    tr.innerHTML = `
+      <td class="p-1.5 min-w-[220px]"><input type="hidden" name="row_order_id" value=""><select name="item_service_id" class="edit-srv-select w-full h-8 rounded border border-input bg-background px-2 text-xs"></select></td>
+      <td class="p-1.5"><input type="text" name="item_description" required placeholder="Procedure or item name..." class="w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+      <td class="p-1.5"><input type="number" name="item_quantity" value="1" min="1" class="qty-input w-full h-8 rounded border border-input bg-background px-2 text-xs text-center" /></td>
+      <td class="p-1.5"><input type="number" name="item_price" value="0" step="0.01" min="0" class="price-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+      <td class="p-1.5"><input type="number" name="item_tax" value="0" step="0.01" min="0" class="tax-input w-full h-8 rounded border border-input bg-background px-2 text-xs" /></td>
+      <td class="p-1.5 text-right font-mono font-bold line-total">₹0.00</td>
+      <td class="p-1.5 text-center"><button type="button" data-remove-row class="text-rose-600 font-bold cursor-pointer">✕</button></td>
+    `;
+    if (prefill) {
+      tr.querySelector('input[name="row_order_id"]').value = prefill.id || '';
+      tr.querySelector('input[name="item_description"]').value = prefill.description || '';
+      tr.querySelector('input[name="item_quantity"]').value = prefill.quantity || 1;
+      tr.querySelector('input[name="item_price"]').value = prefill.unit_price || '0';
+      tr.querySelector('input[name="item_tax"]').value = prefill.tax_percent || '0';
+      const srvSel = tr.querySelector('.edit-srv-select');
+      if (srvSel && prefill.service_item_id) {
+        srvSel.innerHTML = `<option value="${prefill.service_item_id}" selected></option>`;
+      }
+    }
+    tbody.appendChild(tr);
+    bindRowEvents(tr);
+    recalc();
+  }
+
+  function recalc() {
+    let sub = 0, tax = 0;
+    tbody.querySelectorAll('.edit-inv-row').forEach(tr => {
+      const q = parseFloat(tr.querySelector('.qty-input').value) || 0;
+      const p = parseFloat(tr.querySelector('.price-input').value) || 0;
+      const t = parseFloat(tr.querySelector('.tax-input').value) || 0;
+      const base = q * p;
+      const lineTax = base * t / 100;
+      sub += base;
+      tax += lineTax;
+      tr.querySelector('.line-total').textContent = '₹' + (base + lineTax).toFixed(2);
+    });
+    const disc = Math.min(parseFloat(discountInput.value) || 0, sub + tax);
+    const net = Math.max(0, (sub + tax) - disc);
+    root.querySelector('#editSubDisplay').textContent = '₹' + sub.toFixed(2);
+    root.querySelector('#editTaxDisplay').textContent = '₹' + tax.toFixed(2);
+    root.querySelector('#editDiscDisplay').textContent = '-₹' + disc.toFixed(2);
+    root.querySelector('#editNetDisplay').textContent = '₹' + net.toFixed(2);
+  }
+
+  const pullBtn = root.querySelector('#pullPendingIntoEditBtn');
+  const pullDataEl = root.querySelector('#editPullPendingOrdersData');
+  if (pullBtn && pullDataEl) {
+    pullBtn.addEventListener('click', () => {
+      let orders = [];
+      try { orders = JSON.parse(pullDataEl.textContent || '[]'); } catch (e) {}
+      const loadedIds = new Set(
+        Array.from(tbody.querySelectorAll('input[name="row_order_id"]'))
+          .map((el) => String(el.value || '').trim())
+          .filter(Boolean)
+      );
+      orders.forEach((o) => {
+        if (!loadedIds.has(String(o.id))) addRow(o);
+      });
+      const ban = root.querySelector('#editPendingOrdersBanner');
+      if (ban) ban.classList.add('hidden');
+    });
+  }
+
+  if (addLineBtn) addLineBtn.addEventListener('click', () => addRow());
+  if (discountInput) discountInput.addEventListener('input', recalc);
+  tbody.querySelectorAll('.edit-inv-row').forEach(bindRowEvents);
+  recalc();
+})();
+</script>
+<script type="application/json" id="editPullPendingOrdersData">{{ unbilled_orders_json|default:"[]"|safe }}</script>

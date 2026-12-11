@@ -6,6 +6,7 @@ module.exports = {
     "./**/templates/**/*.html",
     "./static/js/**/*.js",
     "./core/forms.py",
+    "./core/unit_forms.py",
     "./**/forms.py"
   ],
   theme: {

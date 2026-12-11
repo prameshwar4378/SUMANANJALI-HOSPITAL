@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui_tags %}
+{% load ui_tags whatsapp_tags %}
 {% block title %}Invoices & Collections — {{ hospital_name }}{% endblock %}
 {% block page_title %}Invoices & Separate Billing Titles{% endblock %}
 
@@ -102,6 +102,16 @@
           <td class="py-3 px-3 font-mono text-rose-600 col-due">₹{{ inv.due_amount }}</td>
           <td class="py-3 px-3 col-status"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ inv.status|status_badge_classes }}">{{ inv.get_status_display }}</span></td>
           <td class="py-3 px-3 text-right whitespace-nowrap space-x-2 col-actions">
+            {% wa_can_manual 'DUE_REMINDER' as can_wa_due %}
+            {% wa_can_manual 'INVOICE_CREATED' as can_wa_inv %}
+            {% if inv.due_amount > 0 and inv.status != 'CANCELLED' and can_wa_due %}
+              <button type="button" onclick="event.stopPropagation(); openWhatsAppModal({eventKey:'DUE_REMINDER', entityType:'INVOICE', entityId:'{{ inv.pk }}'})" class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-semibold text-[11px] cursor-pointer">WA Due</button>
+            {% elif inv.status != 'CANCELLED' and can_wa_inv %}
+              <button type="button" onclick="event.stopPropagation(); openWhatsAppModal({eventKey:'INVOICE_CREATED', entityType:'INVOICE', entityId:'{{ inv.pk }}'})" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] cursor-pointer">WhatsApp</button>
+            {% endif %}
+            {% if request.user|has_feature:'billing.create_invoice' %}
+              <a href="{% url 'billing:invoice_create' %}?patient={{ inv.patient_id }}&unit={{ inv.billing_unit_id }}{% if inv.appointment_id %}&apt={{ inv.appointment_id }}{% endif %}" onclick="event.stopPropagation();" data-modal-form data-modal-size="xl" class="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">+ New Bill</a>
+            {% endif %}
             <a href="{% url 'billing:invoice_detail' inv.pk %}" class="font-semibold text-primary hover:underline">Manage / Pay</a>
             <a href="{% url 'billing:invoice_print' inv.pk %}" target="_blank" class="font-semibold text-foreground hover:underline">Print</a>
           </td>

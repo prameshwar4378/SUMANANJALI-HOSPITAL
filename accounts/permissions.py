@@ -63,6 +63,14 @@ FEATURE_GROUPS = [
         ],
     },
     {
+        "key": "rx_catalog",
+        "label": "Medicine Catalog & Protocol Groups (Unit-Scoped)",
+        "features": [
+            ("prescriptions.medicines", "Add, Edit & Manage Medicine / Eye Drop Master List"),
+            ("prescriptions.medicine_groups", "Create & Manage Medicine Packages / Protocol Groups"),
+        ],
+    },
+    {
         "key": "admin",
         "label": "Reports & Administration",
         "features": [
@@ -71,6 +79,7 @@ FEATURE_GROUPS = [
             ("admin.roles", "Manage Dynamic Role Templates"),
             ("admin.billing_units", "Configure Billing Titles & Prefixes"),
             ("admin.hospital_branding", "Configure Hospital Branding Settings"),
+            ("admin.whatsapp", "Manage WhatsApp Bridge, Templates & Dispatch Logs"),
             ("admin.audit_logs", "View System Audit Trail"),
         ],
     },

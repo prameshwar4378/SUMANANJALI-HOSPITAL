@@ -1,15 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Dynamic Role Builder — {{ hospital_name }}{% endblock %}
-{% block page_title %}Developer Panel — Dynamic Roles & Feature Templates{% endblock %}
+{% load ui_tags %}
+{% block title %}Users &amp; Roles — {{ hospital_name }}{% endblock %}
+{% block page_title %}Users, Roles &amp; Access Control{% endblock %}
 
 {% block content %}
-<div class="flex flex-wrap items-center justify-between gap-2">
-  <p class="text-xs text-muted-foreground">Create and customize dynamic role templates (e.g., Dental Super Admin, Dual-Hospital Receptionist) with any feature combination.</p>
-  <div class="flex items-center gap-2">
-    <a href="{% url 'accounts:staff_list' %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">Manage Users</a>
-    <a href="{% url 'accounts:role_create' %}" data-modal-form data-modal-size="xl" class="inline-flex items-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 shadow-sm">+ Create Dynamic Role</a>
-  </div>
-</div>
+{% include "accounts/_users_roles_tabs.html" with active_tab="roles" %}
+<p class="text-xs text-muted-foreground">Create reusable role templates (e.g., Dental Super Admin, Dual-Hospital Receptionist) with any feature combination.</p>
 
 <form method="get" class="bg-card p-3.5 rounded-xl border border-border shadow-sm flex items-center gap-2.5">
   <input type="text" name="q" value="{{ q }}" placeholder="Search dynamic roles..." class="flex-1 h-9 px-3 text-xs rounded-md border border-input bg-background" />
@@ -47,8 +43,9 @@
             {% else %}<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/20">Inactive</span>{% endif %}
           </td>
           <td class="py-3 px-4 text-right whitespace-nowrap space-x-2">
+            <a href="{% url 'accounts:role_create' %}?clone={{ r.pk }}" data-modal-form data-modal-size="xl" class="font-semibold text-slate-600 dark:text-slate-300 hover:underline">Clone</a>
             <a href="{% url 'accounts:role_edit' r.pk %}" data-modal-form data-modal-size="xl" class="font-semibold text-primary hover:underline">Edit Features</a>
-            <form method="post" action="{% url 'accounts:role_delete' r.pk %}" class="inline" onsubmit="return confirm('Delete role template {{ r.name|escapejs }}? Users keep their custom access if overridden.')">
+            <form method="post" action="{% url 'accounts:role_delete' r.pk %}" class="inline" data-confirm-title="Delete Dynamic Role" data-confirm-message="Delete role template '{{ r.name }}'? {{ r.users.count }} user(s) assigned to this role will lose role-inherited permissions unless overridden." data-confirm-btn="Yes, Delete Role">
               {% csrf_token %}
               <button type="submit" class="font-semibold text-rose-600 hover:underline cursor-pointer">Delete</button>
             </form>

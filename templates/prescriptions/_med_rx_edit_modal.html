@@ -1,0 +1,138 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <div class="flex flex-wrap items-center gap-2">
+      <h3 class="text-sm font-bold text-foreground">Edit Medicine Prescription — {{ rx.rx_number }}</h3>
+      <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ rx.dispense_status|status_badge_classes }}">{{ rx.get_dispense_status_display }}</span>
+    </div>
+    <p class="text-[11px] text-muted-foreground mt-0.5">{{ rx.patient.full_name }} ({{ rx.patient.uhid }}) • Source: {{ rx.source_unit.name }}</p>
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+{% if not is_editable %}
+  <div data-modal-scroll class="p-5 space-y-4 text-xs">
+    <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-1.5 text-amber-800 dark:text-amber-300">
+      <div class="font-bold">Editing Locked — Prescription Already {{ rx.get_dispense_status_display }}</div>
+      <p>Only prescriptions with status <strong>Pending Dispense</strong> can be modified. Create a new prescription if additional medicines are needed.</p>
+    </div>
+  </div>
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Close</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Back</a>
+    {% endif %}
+  </div>
+{% else %}
+<form method="post" action="{{ request.get_full_path }}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-3 text-xs">
+    {% if form_error %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-medium text-rose-600">{{ form_error }}</div>
+    {% endif %}
+
+    <div class="p-3 rounded-lg border border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex-1 min-w-[220px] space-y-1">
+        <label for="editMedGroupSelect" class="block font-bold text-foreground">Quick Apply {{ rx.source_unit.name }} Medicine Group / Package</label>
+        <select id="editMedGroupSelect" class="w-full h-8 text-xs font-medium">
+          <option value="">-- Select Package / Group to Add Multiple Medicines --</option>
+          {% for g in rx_groups %}
+            <option value="{{ g.id }}">{{ g.title }} ({{ g.items|length }} med{{ g.items|length|pluralize }}{% if g.purpose %} • {{ g.purpose }}{% endif %})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div id="editRxGroupStatus" class="hidden w-full text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"></div>
+    </div>
+
+    <div class="text-[11px] font-semibold text-muted-foreground">Prescribed Medicines / Eye Drops (Pick from dropdown or type custom name)</div>
+
+    <div id="editMedRxRows" class="space-y-2">
+      {% for row in item_rows %}
+      <div class="edit-med-row p-2.5 rounded-lg border border-border bg-muted/15 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+        <input type="text" name="med_name" value="{{ row.medicine_name }}" required placeholder="Search medicine or type custom *" class="sm:col-span-3 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <input type="text" name="med_dosage" value="{{ row.dosage }}" placeholder="Dosage (500 mg)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <input type="text" name="med_site" value="{{ row.site_or_eye }}" placeholder="Site / Eye" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <input type="text" name="med_frequency" value="{{ row.frequency }}" placeholder="Freq (1-0-1)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
+        <input type="text" name="med_duration" value="{{ row.duration }}" placeholder="5 Days" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <input type="text" name="med_instructions" value="{{ row.instructions }}" placeholder="Instructions" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <button type="button" data-remove-med-row class="sm:col-span-1 h-8 px-2 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 font-semibold cursor-pointer" title="Remove row">✕</button>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div>
+      <button type="button" id="addEditMedRowBtn" class="text-xs font-semibold text-primary hover:underline cursor-pointer">+ Add Medicine Row</button>
+    </div>
+
+    <div>
+      <label class="block font-semibold mb-1">Doctor Instructions / Notes</label>
+      <textarea name="rx_notes" rows="2" class="w-full px-3 py-2 rounded-md border border-input bg-background text-xs" placeholder="Optional clinical / dispensing instructions...">{{ notes_value }}</textarea>
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Save Rx Changes</button>
+  </div>
+</form>
+
+<script type="application/json" id="editRxMedicinesData">{{ rx_medicines_json|default:"[]"|safe }}</script>
+<script type="application/json" id="editRxGroupsData">{{ rx_groups_json|default:"[]"|safe }}</script>
+<script data-modal-script>
+(function () {
+  const modalRoot = document.getElementById('globalFormModalDialog');
+  const root = (modalRoot && modalRoot.querySelector('#editMedRxRows')) ? modalRoot : document;
+  const rowsWrap = root.querySelector('#editMedRxRows');
+  if (!rowsWrap || !window.MedicineCombo) return;
+
+  let meds = [], groups = [];
+  try { meds = JSON.parse((root.querySelector('#editRxMedicinesData') || {}).textContent || '[]'); } catch (e) {}
+  try { groups = JSON.parse((root.querySelector('#editRxGroupsData') || {}).textContent || '[]'); } catch (e) {}
+
+  function escVal(v) {
+    return String(v || '').replace(/"/g, '&quot;');
+  }
+
+  const canQuickAddMed = {% if request.user|has_feature:'prescriptions.medicines' %}true{% else %}false{% endif %};
+  const quickAddUrl = canQuickAddMed ? "{% url 'prescriptions:medicine_create' %}?inline=1&unit={{ rx.source_unit_id }}" : '';
+
+  window.MedicineCombo.bindRxModal(root, {
+    catalog: meds,
+    groups: groups,
+    rowsContainerSelector: '#editMedRxRows',
+    rowSelector: '.edit-med-row',
+    addRowBtnSelector: '#addEditMedRowBtn',
+    groupSelectSelector: '#editMedGroupSelect',
+    groupStatusSelector: '#editRxGroupStatus',
+    notesSelector: 'textarea[name="rx_notes"]',
+    minRows: 1,
+    quickAddUrl: quickAddUrl,
+    buildRow(data) {
+      const div = document.createElement('div');
+      div.className = 'edit-med-row p-2.5 rounded-lg border border-border bg-muted/15 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center';
+      div.innerHTML = `
+        <input type="text" name="med_name" value="${escVal(data.medicine_name || '')}" required placeholder="Search medicine or type custom *" class="sm:col-span-3 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <input type="text" name="med_dosage" value="${escVal(data.dosage || '')}" placeholder="Dosage (500 mg)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <input type="text" name="med_site" value="${escVal(data.site_or_eye || '{{ default_site|escapejs }}')}" placeholder="Site / Eye" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <input type="text" name="med_frequency" value="${escVal(data.frequency || '1-0-1')}" placeholder="Freq (1-0-1)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
+        <input type="text" name="med_duration" value="${escVal(data.duration || '5 Days')}" placeholder="5 Days" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <input type="text" name="med_instructions" value="${escVal(data.instructions || '')}" placeholder="Instructions" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <button type="button" data-remove-med-row class="sm:col-span-1 h-8 px-2 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 font-semibold cursor-pointer" title="Remove row">✕</button>
+      `;
+      return div;
+    },
+  });
+})();
+</script>
+{% endif %}

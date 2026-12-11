@@ -226,3 +226,100 @@ class CrossReferral(TimeStampedModel):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class MedicineItem(TimeStampedModel):
+    """Unit-scoped master catalog of medicines, eye drops, ointments, and mouthwashes."""
+
+    class MedicineType(models.TextChoices):
+        TABLET = "TABLET", "Tablet / Capsule"
+        SYRUP = "SYRUP", "Syrup / Suspension"
+        EYE_DROP = "EYE_DROP", "Eye Drops"
+        OINTMENT = "OINTMENT", "Ointment / Gel"
+        INJECTION = "INJECTION", "Injection"
+        MOUTHWASH = "MOUTHWASH", "Mouthwash / Gargle"
+        OTHER = "OTHER", "Other"
+
+    billing_unit = models.ForeignKey(
+        BillingUnit,
+        on_delete=models.PROTECT,
+        related_name="medicine_items",
+    )
+    name = models.CharField(max_length=180)
+    generic_name = models.CharField(max_length=180, blank=True)
+    medicine_type = models.CharField(
+        max_length=24,
+        choices=MedicineType.choices,
+        default=MedicineType.TABLET,
+    )
+    default_dosage = models.CharField(max_length=80, blank=True)
+    default_site_or_eye = models.CharField(max_length=60, blank=True)
+    default_frequency = models.CharField(max_length=80, blank=True, default="1-0-1")
+    default_duration = models.CharField(max_length=60, blank=True, default="5 Days")
+    default_instructions = models.CharField(max_length=200, blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+
+    class Meta:
+        ordering = ["billing_unit", "name"]
+        unique_together = [("billing_unit", "name")]
+
+    def __str__(self):
+        return f"[{self.billing_unit.invoice_prefix}] {self.name}"
+
+
+class MedicineGroup(TimeStampedModel):
+    """Unit-scoped reusable medicine package / protocol group (e.g., Post-Extraction Kit, Cataract Post-Op)."""
+
+    billing_unit = models.ForeignKey(
+        BillingUnit,
+        on_delete=models.PROTECT,
+        related_name="medicine_groups",
+    )
+    title = models.CharField(max_length=160)
+    purpose = models.CharField(max_length=160, blank=True)
+    default_notes = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_medicine_groups",
+    )
+
+    class Meta:
+        ordering = ["billing_unit", "title"]
+        unique_together = [("billing_unit", "title")]
+
+    def __str__(self):
+        return f"[{self.billing_unit.invoice_prefix}] {self.title}"
+
+
+class MedicineGroupItem(models.Model):
+    """Single pre-configured medicine row inside a MedicineGroup."""
+
+    group = models.ForeignKey(
+        MedicineGroup,
+        on_delete=models.CASCADE,
+        related_name="items",
+    )
+    medicine_item = models.ForeignKey(
+        MedicineItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="group_items",
+    )
+    medicine_name = models.CharField(max_length=180)
+    dosage = models.CharField(max_length=80, blank=True)
+    site_or_eye = models.CharField(max_length=60, blank=True)
+    frequency = models.CharField(max_length=80, blank=True, default="1-0-1")
+    duration = models.CharField(max_length=60, blank=True, default="5 Days")
+    instructions = models.CharField(max_length=200, blank=True)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return f"{self.medicine_name} ({self.group.title})"

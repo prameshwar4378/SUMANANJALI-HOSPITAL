@@ -29,10 +29,20 @@
               </button>
             {% endif %}
           </div>
-          {% include "components/_combobox.html" with field_name="_patient_lookup" endpoint="/patients/api/search/" placeholder="Type patient name, phone, or UHID..." %}
+          {% if request.user|has_feature:'patients.manage' %}
+            {% url 'patients:patient_create' as inline_patient_create_url %}
+            {% include "components/_combobox.html" with field_name="_patient_lookup" endpoint="/patients/api/search/" placeholder="Type patient name, phone, or UHID..." quick_add_url=inline_patient_create_url quick_add_label="Register New Patient" quick_add_size="md" %}
+          {% else %}
+            {% include "components/_combobox.html" with field_name="_patient_lookup" endpoint="/patients/api/search/" placeholder="Type patient name, phone, or UHID..." %}
+          {% endif %}
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {% if not form.billing_unit.field.queryset.exists or not form.doctor.field.queryset.exists %}
+            <div class="sm:col-span-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+              Missing a clinical unit or consulting doctor? Use <strong>+ Add New ...</strong> inside the dropdown below.
+            </div>
+          {% endif %}
           {% for field in form %}
             {% if field.name == 'patient' %}
               <div class="space-y-1.5">
@@ -50,6 +60,7 @@
                   <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ field.errors|join:", " }}</p>
                 {% endif %}
               </div>
+            {% elif field.name in 'consult_fee,consult_description' %}
             {% else %}
               <div class="{% if field.name == 'chief_reason' or field.name == 'allow_override' %}sm:col-span-2{% endif %}">
                 {% include "components/_form_field.html" with field=field %}
@@ -58,15 +69,27 @@
           {% endfor %}
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg border border-border bg-muted/20 text-xs">
-          <label class="flex items-center gap-2 cursor-pointer font-medium">
-            <input type="checkbox" name="immediate_checkin" value="1" class="w-4 h-4 rounded text-primary" />
-            <span>Immediate Walk-In Check-In (Token Now)</span>
-          </label>
-          <label class="flex items-center gap-2 cursor-pointer font-medium">
-            <input type="checkbox" name="push_consult_fee" value="1" checked class="w-4 h-4 rounded text-primary" />
-            <span>Push Consultation Fee to Billing Queue</span>
-          </label>
+        <div class="p-3 rounded-lg border border-border bg-muted/20 text-xs space-y-2.5">
+          <div class="flex flex-wrap items-center gap-4">
+            <label class="flex items-center gap-2 cursor-pointer font-medium">
+              <input type="checkbox" name="immediate_checkin" value="1" class="w-4 h-4 rounded text-primary" />
+              <span>Immediate Walk-In Check-In (Token Now)</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer font-medium">
+              <input type="checkbox" name="push_consult_fee" value="1" checked class="w-4 h-4 rounded text-primary" />
+              <span>Push Consultation Fee to Billing Queue</span>
+            </label>
+            {% if request.user|has_feature:'billing.create_invoice' %}
+            <label class="flex items-center gap-2 cursor-pointer font-semibold text-primary">
+              <input type="checkbox" name="create_consult_invoice" value="1" class="w-4 h-4 rounded text-primary" />
+              <span>Also Create OPD Invoice Now</span>
+            </label>
+            {% endif %}
+          </div>
+          <div id="opdFeeFieldsWrap" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-border/60">
+            <div>{% include "components/_form_field.html" with field=form.consult_fee %}</div>
+            <div class="sm:col-span-2">{% include "components/_form_field.html" with field=form.consult_description %}</div>
+          </div>
         </div>
       </div>
 
@@ -94,6 +117,7 @@
 </form>
 
 <script type="application/json" id="unitDoctorsData">{{ unit_doctors_json|safe }}</script>
+<script type="application/json" id="opdFeeDefaultsData">{{ opd_fee_defaults_json|safe }}</script>
 <script data-modal-script>
 (function () {
   const root = document.getElementById('globalFormModalDialog') || document;
@@ -127,6 +151,16 @@
       lookupHidden.value = valStr;
       lookupText.value = p.label || p.option_label || p.name || '';
     }
+  }
+
+  if (patientSelect) {
+    patientSelect.addEventListener('searchable-select:quick-added', (e) => {
+      const rec = e.detail && e.detail.record;
+      if (rec && rec.id != null) {
+        e.preventDefault();
+        applySelectedPatient(rec);
+      }
+    });
   }
 
   if (lookupHidden && patientSelect) {
@@ -218,6 +252,9 @@
     window.bindUnitDoctorAutoSelect(root);
   } else {
     loadSlots();
+  }
+  if (window.bindOpdFeeAutoFill) {
+    window.bindOpdFeeAutoFill(root);
   }
 })();
 </script>

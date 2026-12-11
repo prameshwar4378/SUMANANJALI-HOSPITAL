@@ -1,0 +1,61 @@
+{% if messages %}
+<div id="appToastContainer" class="fixed top-4 right-4 z-[95] w-[calc(100vw-2rem)] sm:w-[23rem] max-w-sm flex flex-col gap-2.5 pointer-events-none no-print" aria-live="polite" aria-atomic="false">
+  {% for message in messages %}
+    {% with lvl=message.level_tag|default:'info' %}
+    <div
+      class="app-toast pointer-events-auto relative overflow-hidden rounded-xl border bg-card/95 backdrop-blur-md text-card-foreground shadow-2xl border-l-4
+        {% if lvl == 'error' %}border-border border-l-rose-500
+        {% elif lvl == 'warning' %}border-border border-l-amber-500
+        {% elif lvl == 'success' %}border-border border-l-emerald-500
+        {% else %}border-border border-l-sky-500{% endif %}"
+      data-toast-level="{{ lvl }}"
+      data-toast-duration="{% if lvl == 'error' or lvl == 'warning' %}6500{% else %}4800{% endif %}"
+      role="{% if lvl == 'error' or lvl == 'warning' %}alert{% else %}status{% endif %}"
+    >
+      <div class="p-3.5 pr-3 flex items-start gap-3">
+        <span class="w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 mt-0.5
+          {% if lvl == 'error' %}bg-rose-500/15 text-rose-600 dark:text-rose-400
+          {% elif lvl == 'warning' %}bg-amber-500/15 text-amber-600 dark:text-amber-400
+          {% elif lvl == 'success' %}bg-emerald-500/15 text-emerald-600 dark:text-emerald-400
+          {% else %}bg-sky-500/15 text-sky-600 dark:text-sky-400{% endif %}" aria-hidden="true">
+          {% if lvl == 'error' %}
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+          {% elif lvl == 'warning' %}
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          {% elif lvl == 'success' %}
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          {% else %}
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          {% endif %}
+        </span>
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider
+            {% if lvl == 'error' %}text-rose-600 dark:text-rose-400
+            {% elif lvl == 'warning' %}text-amber-600 dark:text-amber-400
+            {% elif lvl == 'success' %}text-emerald-600 dark:text-emerald-400
+            {% else %}text-sky-600 dark:text-sky-400{% endif %}">
+            {% if lvl == 'error' %}Error
+            {% elif lvl == 'warning' %}Warning
+            {% elif lvl == 'success' %}Success
+            {% else %}Notice{% endif %}
+          </div>
+          <p class="text-xs font-medium text-foreground leading-snug break-words">{{ message }}</p>
+        </div>
+        <button type="button" data-toast-close onclick="var t=this.closest('.app-toast');if(t)t.remove();" class="shrink-0 -mt-0.5 -mr-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer" title="Dismiss" aria-label="Dismiss notification">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="h-0.5 w-full bg-muted/50">
+        <div data-toast-progress class="h-full w-full
+          {% if lvl == 'error' %}bg-rose-500
+          {% elif lvl == 'warning' %}bg-amber-500
+          {% elif lvl == 'success' %}bg-emerald-500
+          {% else %}bg-sky-500{% endif %}"></div>
+      </div>
+    </div>
+    {% endwith %}
+  {% endfor %}
+</div>
+{% else %}
+<div id="appToastContainer" class="fixed top-4 right-4 z-[95] w-[calc(100vw-2rem)] sm:w-[23rem] max-w-sm flex flex-col gap-2.5 pointer-events-none no-print" aria-live="polite" aria-atomic="false"></div>
+{% endif %}

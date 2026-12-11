@@ -1,5 +1,6 @@
 import json
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -13,7 +14,8 @@ from django.views.decorators.http import require_POST
 
 from accounts.mixins import feature_required
 from accounts.models import User
-from billing.models import BillableOrder, ServiceItem
+from billing.models import BillableOrder, Invoice, InvoiceItem, ServiceItem
+from core.forms import attach_quick_add
 from core.models import BillingUnit
 from core.utils import (
     filter_by_search_tokens,
@@ -28,11 +30,14 @@ from patients.models import Patient
 from prescriptions.models import CrossReferral
 from .forms import (
     AppointmentBookForm,
+    AppointmentEditForm,
     DoctorBlockoutForm,
     DoctorScheduleForm,
+    FollowUpEditForm,
     QuickWalkInTokenForm,
     ReminderLogForm,
     get_clinical_doctors_queryset,
+    get_opd_fee_defaults_map,
     get_unit_doctors_map,
 )
 from .models import (
@@ -183,31 +188,112 @@ def appointment_list_view(request):
     )
 
 
-def _push_consultation_billable_order(apt, actor):
-    """Create a pending consultation BillableOrder for an appointment when unit tariff exists."""
+def _push_consultation_billable_order(apt, actor, custom_fee=None, custom_description=None):
+    """Create a pending consultation BillableOrder using custom fee, doctor fee, or unit tariff."""
     consult_service = ServiceItem.objects.filter(
         billing_unit=apt.billing_unit,
         category=ServiceItem.Category.CONSULTATION,
         is_active=True,
     ).first()
-    if consult_service:
-        fee = apt.doctor.consultation_fee or consult_service.default_price
-        return BillableOrder.objects.create(
-            patient=apt.patient,
-            appointment=apt,
-            billing_unit=apt.billing_unit,
-            service_item=consult_service,
-            description=f"{consult_service.name} ({apt.doctor.display_name})",
-            quantity=1,
-            unit_price=fee,
-            tax_percent=consult_service.tax_percent,
-            ordered_by=actor,
+    if custom_fee is not None:
+        fee = max(Decimal("0.00"), Decimal(custom_fee))
+    else:
+        doc_fee = apt.doctor.consultation_fee or Decimal("0.00")
+        fee = doc_fee if doc_fee > Decimal("0.00") else (
+            consult_service.default_price if consult_service else Decimal("0.00")
         )
-    return None
+
+    if fee <= Decimal("0.00") and not (custom_fee is None and consult_service is not None):
+        return None
+
+    desc = (custom_description or "").strip()
+    if not desc:
+        if consult_service:
+            desc = f"{consult_service.name} ({apt.doctor.display_name})"
+        else:
+            desc = f"{apt.billing_unit.name} OPD Consultation ({apt.doctor.display_name})"
+
+    return BillableOrder.objects.create(
+        patient=apt.patient,
+        appointment=apt,
+        billing_unit=apt.billing_unit,
+        service_item=consult_service,
+        description=desc[:220],
+        quantity=1,
+        unit_price=fee,
+        tax_percent=consult_service.tax_percent if consult_service else Decimal("0.00"),
+        ordered_by=actor,
+    )
+
+
+def _create_consult_invoice_from_order(request, apt, consult_order):
+    """Immediately convert an appointment OPD consultation BillableOrder into an invoice."""
+    if not consult_order or not apt.billing_unit.is_billing_active:
+        return None
+    inv = Invoice.objects.create(
+        billing_unit=apt.billing_unit,
+        patient=apt.patient,
+        appointment=apt,
+        doctor=apt.doctor,
+        invoice_date=apt.appointment_date,
+        created_by=request.user,
+    )
+    InvoiceItem.objects.create(
+        invoice=inv,
+        service_item=consult_order.service_item,
+        description=consult_order.description,
+        quantity=consult_order.quantity,
+        unit_price=consult_order.unit_price,
+        tax_percent=consult_order.tax_percent,
+    )
+    inv.recalculate_totals()
+    consult_order.status = BillableOrder.Status.BILLED
+    consult_order.invoice = inv
+    consult_order.save(update_fields=["status", "invoice", "updated_at"])
+    log_audit(
+        request,
+        "INVOICE_CREATED",
+        inv,
+        f"Issued OPD invoice {inv.invoice_number} ({apt.billing_unit.billing_title}) for ₹{inv.net_total}",
+    )
+    return inv
+
+
+def _attach_appointment_quick_add(
+    form,
+    user,
+    *,
+    unit_field="billing_unit",
+    doctor_field="doctor",
+    unit_selector="#id_billing_unit",
+    include_patient=False,
+):
+    """Attach inline '+ Add New ...' nested modal config to key relational appointment fields."""
+    if unit_field and unit_field in form.fields and user.has_feature("admin.billing_units"):
+        attach_quick_add(
+            form.fields[unit_field],
+            f"{reverse('core:billing_unit_create')}?inline=1&clinical=1",
+            "Add New Billing Unit",
+            size="lg",
+        )
+    if doctor_field and doctor_field in form.fields and user.has_feature("admin.staff"):
+        attach_quick_add(
+            form.fields[doctor_field],
+            f"{reverse('accounts:staff_create')}?inline=1&doctor=1",
+            "Add New Consulting Doctor",
+            size="xl",
+            unit_selector=unit_selector,
+        )
+    if include_patient and "patient" in form.fields and user.has_feature("patients.manage"):
+        attach_quick_add(
+            form.fields["patient"],
+            f"{reverse('patients:patient_create')}?inline=1",
+            "Register New Patient",
+            size="md",
+        )
 
 
 @feature_required("appointments.book")
-@transaction.atomic
 def appointment_book_view(request):
     initial = {}
     selected_patient = None
@@ -243,43 +329,74 @@ def appointment_book_view(request):
             initial["chief_reason"] = f"Cross-referral: {referral_obj.reason[:180]}"
 
     form = AppointmentBookForm(request.POST or None, initial=initial, user=request.user)
+    _attach_appointment_quick_add(form, request.user, include_patient=True)
     status_code = 200
     if request.method == "POST":
         if form.is_valid():
-            apt = form.save(commit=False)
-            apt.created_by = request.user
-            immediate_checkin = request.POST.get("immediate_checkin") == "1"
-            push_consult_fee = request.POST.get("push_consult_fee") == "1"
-
-            if immediate_checkin:
-                apt.status = Appointment.Status.CHECKED_IN
-                apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
-                apt.checked_in_at = timezone.now()
-
-            apt.save()
-
-            if followup_obj:
-                followup_obj.status = FollowUpPlan.Status.BOOKED
-                followup_obj.linked_appointment = apt
-                followup_obj.save(update_fields=["status", "linked_appointment", "updated_at"])
-
-            if referral_obj:
-                referral_obj.status = CrossReferral.Status.BOOKED
-                referral_obj.booked_appointment = apt
-                referral_obj.save(update_fields=["status", "booked_appointment", "updated_at"])
-
-            if push_consult_fee:
-                _push_consultation_billable_order(apt, request.user)
-
-            log_audit(
-                request,
-                "APPOINTMENT_BOOKED",
-                apt,
-                f"Booked {apt.appointment_no} for {apt.patient.uhid} ({apt.billing_unit.name})",
+            created_inv = None
+            consult_order = None
+            want_consult_invoice = (
+                request.POST.get("create_consult_invoice") == "1"
+                and request.user.has_feature("billing.create_invoice")
             )
+            push_consult_fee = (request.POST.get("push_consult_fee") == "1") or want_consult_invoice
+            with transaction.atomic():
+                apt = form.save(commit=False)
+                apt.created_by = request.user
+                immediate_checkin = request.POST.get("immediate_checkin") == "1"
+
+                if immediate_checkin:
+                    apt.status = Appointment.Status.CHECKED_IN
+                    apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
+                    apt.checked_in_at = timezone.now()
+
+                apt.save()
+
+                if followup_obj:
+                    followup_obj.status = FollowUpPlan.Status.BOOKED
+                    followup_obj.linked_appointment = apt
+                    followup_obj.save(update_fields=["status", "linked_appointment", "updated_at"])
+
+                if referral_obj:
+                    referral_obj.status = CrossReferral.Status.BOOKED
+                    referral_obj.booked_appointment = apt
+                    referral_obj.save(update_fields=["status", "booked_appointment", "updated_at"])
+
+                if push_consult_fee:
+                    consult_order = _push_consultation_billable_order(
+                        apt,
+                        request.user,
+                        custom_fee=form.cleaned_data.get("consult_fee"),
+                        custom_description=form.cleaned_data.get("consult_description"),
+                    )
+                    if consult_order and want_consult_invoice:
+                        created_inv = _create_consult_invoice_from_order(request, apt, consult_order)
+
+                log_audit(
+                    request,
+                    "APPOINTMENT_BOOKED",
+                    apt,
+                    f"Booked {apt.appointment_no} for {apt.patient.uhid} ({apt.billing_unit.name})",
+                )
+            from notifications.services import trigger_auto_notification
+            trigger_auto_notification("APPOINTMENT_BOOKED", obj=apt, user=request.user)
+            if created_inv is not None:
+                trigger_auto_notification("INVOICE_CREATED", obj=created_inv, user=request.user)
+                messages.success(
+                    request,
+                    f"Appointment {apt.appointment_no} booked & OPD Invoice {created_inv.invoice_number} (₹{created_inv.net_total}) created.",
+                )
+                return modal_or_redirect(request, reverse("billing:invoice_detail", args=[created_inv.pk]))
+            if push_consult_fee and not consult_order:
+                messages.warning(
+                    request,
+                    "OPD consultation charge was ₹0.00 (no Consultation tariff or custom fee set), so no billing order was added.",
+                )
             messages.success(
                 request,
-                f"Appointment {apt.appointment_no} booked." + (f" Token: {apt.token_number}" if apt.token_number else ""),
+                f"Appointment {apt.appointment_no} booked."
+                + (f" Token: {apt.token_number}" if apt.token_number else "")
+                + (f" • OPD Charge ₹{consult_order.estimated_total} queued." if consult_order else ""),
             )
             return modal_or_redirect(request, reverse("appointments:appointment_list"))
         status_code = 422
@@ -295,6 +412,7 @@ def appointment_book_view(request):
             "followup_obj": followup_obj,
             "referral_obj": referral_obj,
             "unit_doctors_json": json.dumps(get_unit_doctors_map(clinical_units, user=request.user)),
+            "opd_fee_defaults_json": json.dumps(get_opd_fee_defaults_map(clinical_units, user=request.user)),
             "modal_size_class": "max-w-5xl",
             "cancel_url": reverse("appointments:appointment_list"),
         },
@@ -303,7 +421,6 @@ def appointment_book_view(request):
 
 
 @feature_required("appointments.book")
-@transaction.atomic
 def appointment_reschedule_view(request, pk):
     old_apt = get_object_or_404(Appointment, pk=pk)
     if not request.user.can_access_unit(old_apt.billing_unit):
@@ -321,25 +438,29 @@ def appointment_reschedule_view(request, pk):
         },
         user=request.user,
     )
+    _attach_appointment_quick_add(form, request.user, include_patient=True)
     status_code = 200
     if request.method == "POST":
         if form.is_valid():
-            new_apt = form.save(commit=False)
-            new_apt.rescheduled_from = old_apt
-            new_apt.created_by = request.user
-            new_apt.save()
+            with transaction.atomic():
+                new_apt = form.save(commit=False)
+                new_apt.rescheduled_from = old_apt
+                new_apt.created_by = request.user
+                new_apt.save()
 
-            reason = (request.POST.get("reschedule_reason") or "Rescheduled by front desk").strip()
-            old_apt.status = Appointment.Status.RESCHEDULED
-            old_apt.cancellation_reason = reason[:255]
-            old_apt.save(update_fields=["status", "cancellation_reason", "updated_at"])
+                reason = (request.POST.get("reschedule_reason") or "Rescheduled by front desk").strip()
+                old_apt.status = Appointment.Status.RESCHEDULED
+                old_apt.cancellation_reason = reason[:255]
+                old_apt.save(update_fields=["status", "cancellation_reason", "updated_at"])
 
-            log_audit(
-                request,
-                "APPOINTMENT_RESCHEDULED",
-                new_apt,
-                f"Rescheduled {old_apt.appointment_no} -> {new_apt.appointment_no}",
-            )
+                log_audit(
+                    request,
+                    "APPOINTMENT_RESCHEDULED",
+                    new_apt,
+                    f"Rescheduled {old_apt.appointment_no} -> {new_apt.appointment_no}",
+                )
+            from notifications.services import trigger_auto_notification
+            trigger_auto_notification("APPOINTMENT_BOOKED", obj=new_apt, user=request.user)
             messages.success(request, f"Rescheduled to {new_apt.appointment_no}.")
             return modal_or_redirect(request, reverse("appointments:appointment_list"))
         status_code = 422
@@ -364,6 +485,7 @@ def _appointment_detail_context(apt, rem_form):
         "apt": apt,
         "reminders": apt.reminders.select_related("logged_by").all(),
         "orders": apt.billable_orders.select_related("invoice", "service_item").all(),
+        "visit_invoices": apt.invoices.select_related("billing_unit", "doctor").prefetch_related("payments").order_by("-created_at"),
         "generated_followups": apt.generated_followups.select_related("linked_appointment").all(),
         "rescheduled_next": apt.rescheduled_to.select_related("doctor").all(),
         "reminder_form": rem_form,
@@ -462,9 +584,131 @@ def reminder_delete_view(request, pk, reminder_id):
     return redirect(safe_next_url(request, reverse("appointments:appointment_detail", args=[apt.pk])))
 
 
+def _appointment_linked_refs(apt):
+    refs = []
+    if apt.status not in {Appointment.Status.BOOKED, Appointment.Status.CANCELLED}:
+        refs.append(
+            f"Current status is '{apt.get_status_display()}' (only Booked or Cancelled appointments without records can be removed)"
+        )
+    skip_models = {"AppointmentReminderLog"}
+    seen = {}
+    for rel in Appointment._meta.related_objects:
+        if rel.many_to_many or rel.related_model.__name__ in skip_models:
+            continue
+        model = rel.related_model
+        field_name = rel.field.name
+        cnt = model.objects.filter(**{field_name: apt}).count()
+        if cnt:
+            label = str(model._meta.verbose_name_plural).capitalize()
+            seen[label] = seen.get(label, 0) + cnt
+    for label, cnt in seen.items():
+        refs.append(f"{cnt} linked {label}")
+    return refs
+
+
+@feature_required("appointments.book", "appointments.view", "dental.clinical", "eye.exam")
+def appointment_edit_view(request, pk):
+    """Edit consulting doctor, visit type, source, chief complaint, or notes on an active appointment."""
+    apt = get_object_or_404(Appointment.objects.select_related("patient", "billing_unit", "doctor"), pk=pk)
+    if not request.user.can_access_unit(apt.billing_unit):
+        raise PermissionDenied("You do not have access to this hospital unit.")
+    next_url = safe_next_url(request, reverse("appointments:appointment_list"))
+    is_locked = apt.status in Appointment.INACTIVE_SLOT_STATUSES | {Appointment.Status.COMPLETED}
+    form = AppointmentEditForm(request.POST or None, instance=apt, user=request.user)
+    if request.user.has_feature("admin.staff"):
+        attach_quick_add(
+            form.fields["doctor"],
+            f"{reverse('accounts:staff_create')}?inline=1&doctor=1&unit={apt.billing_unit_id}",
+            "Add New Consulting Doctor",
+            size="xl",
+        )
+    status_code = 200
+    if request.method == "POST":
+        if is_locked:
+            msg = f"Closed/cancelled appointment ({apt.appointment_no}) cannot be edited."
+            if is_modal_request(request):
+                form.add_error(None, msg)
+                status_code = 422
+            else:
+                messages.error(request, msg)
+                return redirect(next_url)
+        elif form.is_valid():
+            updated = form.save()
+            log_audit(
+                request,
+                "APPOINTMENT_UPDATED",
+                updated,
+                f"Updated {updated.appointment_no} (Doctor: {updated.doctor.display_name}, Type: {updated.get_appointment_type_display()})",
+            )
+            messages.success(request, f"Updated appointment {updated.appointment_no}.")
+            return modal_or_redirect(request, next_url)
+        status_code = 422
+
+    return modal_or_page_render(
+        request,
+        "appointments/_appointment_edit_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "apt": apt,
+            "form": form,
+            "is_locked": is_locked,
+            "next_url": next_url,
+            "cancel_url": next_url,
+            "modal_size_class": "max-w-xl",
+        },
+        status=status_code,
+    )
+
+
+@feature_required("appointments.book", "appointments.view")
+def appointment_delete_view(request, pk):
+    """Safely delete an erroneous BOOKED or CANCELLED appointment with zero linked clinical/billing records."""
+    apt = get_object_or_404(Appointment.objects.select_related("patient", "billing_unit", "doctor"), pk=pk)
+    if not request.user.can_access_unit(apt.billing_unit):
+        raise PermissionDenied("You do not have access to this hospital unit.")
+    next_url = safe_next_url(request, reverse("appointments:appointment_list"))
+    blockers = _appointment_linked_refs(apt)
+    can_delete = len(blockers) == 0
+    status_code = 200
+
+    if request.method == "POST":
+        if not can_delete:
+            status_code = 422
+            if not request.headers.get("X-Modal-Form"):
+                messages.error(request, blockers[0])
+                return redirect(next_url)
+        else:
+            apt_no = apt.appointment_no
+            p_name = apt.patient.full_name
+            unit_name = apt.billing_unit.name
+            apt.delete()
+            log_audit(
+                request,
+                "APPOINTMENT_DELETED",
+                None,
+                f"Deleted empty appointment {apt_no} for {p_name} ({unit_name})",
+            )
+            messages.success(request, f"Removed empty appointment {apt_no}.")
+            return modal_or_redirect(request, next_url)
+
+    return modal_or_page_render(
+        request,
+        "appointments/_appointment_delete_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "apt": apt,
+            "can_delete": can_delete,
+            "linked_refs": blockers,
+            "next_url": next_url,
+            "cancel_url": next_url,
+            "modal_size_class": "max-w-lg",
+        },
+        status=status_code,
+    )
+
+
 @feature_required("appointments.view", "appointments.book", "dental.clinical", "eye.optometry", "eye.exam")
 @require_POST
-@transaction.atomic
 def appointment_status_view(request, pk):
     apt = get_object_or_404(Appointment, pk=pk)
     if not request.user.can_access_unit(apt.billing_unit):
@@ -473,70 +717,80 @@ def appointment_status_view(request, pk):
     reason = (request.POST.get("reason") or "").strip()[:255]
     now = timezone.now()
 
-    if action == "CHECK_IN":
-        if not apt.token_number:
-            apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
-        apt.status = Appointment.Status.CHECKED_IN
-        apt.checked_in_at = apt.checked_in_at or now
-        apt.save(update_fields=["token_number", "status", "checked_in_at", "updated_at"])
-        messages.success(request, f"Checked in {apt.patient.full_name} — Token {apt.token_number}.")
-    elif action == "CONFIRM":
-        apt.status = Appointment.Status.CONFIRMED
-        apt.save(update_fields=["status", "updated_at"])
-        messages.success(request, "Appointment confirmed.")
-    elif action == "OPTOMETRY":
-        if not apt.token_number:
-            apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
-        apt.status = Appointment.Status.OPTOMETRY
-        apt.checked_in_at = apt.checked_in_at or now
-        apt.precheck_started_at = apt.precheck_started_at or now
-        apt.save(update_fields=["token_number", "status", "checked_in_at", "precheck_started_at", "updated_at"])
-    elif action == "CALL":
-        if not apt.token_number:
-            apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
-        apt.status = Appointment.Status.CALLED
-        apt.checked_in_at = apt.checked_in_at or now
-        apt.called_at = now
-        apt.save(update_fields=["token_number", "status", "checked_in_at", "called_at", "updated_at"])
-        messages.success(request, f"Now Calling Token {apt.token_number} — {apt.patient.full_name} ({apt.doctor.display_name}).")
-    elif action == "IN_CONSULT":
-        if not apt.token_number:
-            apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
-        apt.status = Appointment.Status.IN_CONSULT
-        apt.checked_in_at = apt.checked_in_at or now
-        apt.consult_started_at = apt.consult_started_at or now
-        apt.save(update_fields=["token_number", "status", "checked_in_at", "consult_started_at", "updated_at"])
-    elif action == "PROCEDURE":
-        if not apt.token_number:
-            apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
-        apt.status = Appointment.Status.PROCEDURE
-        apt.checked_in_at = apt.checked_in_at or now
-        apt.consult_started_at = apt.consult_started_at or now
-        apt.save(update_fields=["token_number", "status", "checked_in_at", "consult_started_at", "updated_at"])
-        messages.success(request, f"{apt.appointment_no} moved to In Procedure.")
-    elif action == "BILLING_PENDING":
-        apt.status = Appointment.Status.BILLING_PENDING
-        apt.save(update_fields=["status", "updated_at"])
-        messages.info(request, f"{apt.appointment_no} marked as Billing Pending.")
-    elif action == "COMPLETE":
-        apt.status = Appointment.Status.COMPLETED
-        apt.completed_at = now
-        apt.save(update_fields=["status", "completed_at", "updated_at"])
-        FollowUpPlan.objects.filter(linked_appointment=apt).update(status=FollowUpPlan.Status.COMPLETED)
-        messages.success(request, f"Marked {apt.appointment_no} as Completed.")
-    elif action == "NO_SHOW":
-        apt.status = Appointment.Status.NO_SHOW
-        if reason:
-            apt.cancellation_reason = reason
-        apt.save(update_fields=["status", "cancellation_reason", "updated_at"])
-        messages.warning(request, f"Marked {apt.appointment_no} as No-Show.")
-    elif action == "CANCEL":
-        apt.status = Appointment.Status.CANCELLED
-        apt.cancellation_reason = reason or "Cancelled"
-        apt.save(update_fields=["status", "cancellation_reason", "updated_at"])
-        messages.info(request, f"Cancelled {apt.appointment_no}.")
+    with transaction.atomic():
+        apt = Appointment.objects.select_for_update().get(pk=apt.pk)
+        if action == "CHECK_IN":
+            if not apt.token_number:
+                apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
+            apt.status = Appointment.Status.CHECKED_IN
+            apt.checked_in_at = apt.checked_in_at or now
+            apt.save(update_fields=["token_number", "status", "checked_in_at", "updated_at"])
+            messages.success(request, f"Checked in {apt.patient.full_name} — Token {apt.token_number}.")
+        elif action == "CONFIRM":
+            apt.status = Appointment.Status.CONFIRMED
+            apt.save(update_fields=["status", "updated_at"])
+            messages.success(request, "Appointment confirmed.")
+        elif action == "OPTOMETRY":
+            if not apt.token_number:
+                apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
+            apt.status = Appointment.Status.OPTOMETRY
+            apt.checked_in_at = apt.checked_in_at or now
+            apt.precheck_started_at = apt.precheck_started_at or now
+            apt.save(update_fields=["token_number", "status", "checked_in_at", "precheck_started_at", "updated_at"])
+        elif action == "CALL":
+            if not apt.token_number:
+                apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
+            apt.status = Appointment.Status.CALLED
+            apt.checked_in_at = apt.checked_in_at or now
+            apt.called_at = now
+            apt.save(update_fields=["token_number", "status", "checked_in_at", "called_at", "updated_at"])
+            messages.success(request, f"Now Calling Token {apt.token_number} — {apt.patient.full_name} ({apt.doctor.display_name}).")
+        elif action == "IN_CONSULT":
+            if not apt.token_number:
+                apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
+            apt.status = Appointment.Status.IN_CONSULT
+            apt.checked_in_at = apt.checked_in_at or now
+            apt.consult_started_at = apt.consult_started_at or now
+            apt.save(update_fields=["token_number", "status", "checked_in_at", "consult_started_at", "updated_at"])
+        elif action == "PROCEDURE":
+            if not apt.token_number:
+                apt.token_number = BillingUnit.allocate_token_number(apt.billing_unit_id, apt.appointment_date)
+            apt.status = Appointment.Status.PROCEDURE
+            apt.checked_in_at = apt.checked_in_at or now
+            apt.consult_started_at = apt.consult_started_at or now
+            apt.save(update_fields=["token_number", "status", "checked_in_at", "consult_started_at", "updated_at"])
+            messages.success(request, f"{apt.appointment_no} moved to In Procedure.")
+        elif action == "BILLING_PENDING":
+            apt.status = Appointment.Status.BILLING_PENDING
+            apt.save(update_fields=["status", "updated_at"])
+            messages.info(request, f"{apt.appointment_no} marked as Billing Pending.")
+        elif action == "COMPLETE":
+            apt.status = Appointment.Status.COMPLETED
+            apt.completed_at = now
+            apt.save(update_fields=["status", "completed_at", "updated_at"])
+            FollowUpPlan.objects.filter(linked_appointment=apt).update(status=FollowUpPlan.Status.COMPLETED)
+            messages.success(request, f"Marked {apt.appointment_no} as Completed.")
+        elif action == "NO_SHOW":
+            apt.status = Appointment.Status.NO_SHOW
+            if reason:
+                apt.cancellation_reason = reason
+            apt.save(update_fields=["status", "cancellation_reason", "updated_at"])
+            messages.warning(request, f"Marked {apt.appointment_no} as No-Show.")
+        elif action == "CANCEL":
+            apt.status = Appointment.Status.CANCELLED
+            apt.cancellation_reason = reason or "Cancelled"
+            apt.save(update_fields=["status", "cancellation_reason", "updated_at"])
+            messages.info(request, f"Cancelled {apt.appointment_no}.")
 
-    log_audit(request, f"APPOINTMENT_{action}", apt, f"{apt.appointment_no} -> {apt.status}" + (f" ({reason})" if reason else ""))
+        log_audit(request, f"APPOINTMENT_{action}", apt, f"{apt.appointment_no} -> {apt.status}" + (f" ({reason})" if reason else ""))
+
+    from notifications.services import trigger_auto_notification
+    if action == "CHECK_IN":
+        trigger_auto_notification("WALKIN_TOKEN", obj=apt, user=request.user)
+    elif action == "CALL":
+        trigger_auto_notification("TOKEN_CALLED", obj=apt, user=request.user)
+    elif action == "COMPLETE":
+        trigger_auto_notification("APPOINTMENT_COMPLETED", obj=apt, user=request.user)
     next_url = request.POST.get("next") or ""
     if not next_url or not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
         next_url = reverse("appointments:appointment_list")
@@ -631,6 +885,58 @@ def followup_list_view(request):
 
 
 @feature_required("appointments.view", "appointments.book", "dental.clinical", "eye.exam")
+def followup_edit_view(request, pk):
+    fu = get_object_or_404(FollowUpPlan.objects.select_related("patient", "billing_unit", "doctor"), pk=pk)
+    if not request.user.can_access_unit(fu.billing_unit):
+        raise PermissionDenied("You do not have access to this hospital unit.")
+    next_url = safe_next_url(request, reverse("appointments:followup_list"))
+    form = FollowUpEditForm(request.POST or None, instance=fu, user=request.user)
+    status_code = 200
+    if request.method == "POST":
+        if form.is_valid():
+            updated = form.save()
+            log_audit(
+                request,
+                "FOLLOWUP_UPDATED",
+                updated,
+                f"Updated recall {updated.patient.uhid}: {updated.recommended_date} ({updated.purpose})",
+            )
+            messages.success(request, f"Updated follow-up recall for {updated.patient.full_name}.")
+            return modal_or_redirect(request, next_url)
+        status_code = 422
+    return modal_or_page_render(
+        request,
+        "appointments/_followup_edit_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "fu": fu,
+            "form": form,
+            "next_url": next_url,
+            "cancel_url": next_url,
+            "modal_size_class": "max-w-lg",
+        },
+        status=status_code,
+    )
+
+
+@feature_required("appointments.book", "dental.clinical", "eye.exam")
+@require_POST
+def followup_delete_view(request, pk):
+    fu = get_object_or_404(FollowUpPlan.objects.select_related("patient", "billing_unit"), pk=pk)
+    if not request.user.can_access_unit(fu.billing_unit):
+        raise PermissionDenied("You do not have access to this hospital unit.")
+    next_url = safe_next_url(request, reverse("appointments:followup_list"))
+    if fu.linked_appointment_id:
+        messages.error(request, "Cannot delete a follow-up recall already linked to an appointment; cancel or mark completed instead.")
+        return redirect(next_url)
+    summary = f"{fu.patient.uhid} — {fu.purpose} ({fu.recommended_date})"
+    fu.delete()
+    log_audit(request, "FOLLOWUP_DELETED", None, f"Deleted follow-up recall: {summary}")
+    messages.warning(request, f"Deleted follow-up recall ({summary}).")
+    return redirect(next_url)
+
+
+@feature_required("appointments.view", "appointments.book", "dental.clinical", "eye.exam")
 @require_POST
 def followup_status_view(request, pk):
     fu = get_object_or_404(FollowUpPlan, pk=pk)
@@ -666,10 +972,12 @@ def schedule_list_view(request):
         request.POST if request.POST.get("form_kind") == "schedule" else None,
         user=request.user,
     )
+    _attach_appointment_quick_add(schedule_form, request.user)
     blockout_form = DoctorBlockoutForm(
         request.POST if request.POST.get("form_kind") == "blockout" else None,
         user=request.user,
     )
+    _attach_appointment_quick_add(blockout_form, request.user, unit_field=None, unit_selector=None)
 
     if request.method == "POST":
         if request.POST.get("form_kind") == "schedule" and schedule_form.is_valid():
@@ -700,6 +1008,39 @@ def schedule_list_view(request):
             "weekly_slot_capacity": weekly_slot_capacity,
             "unit_doctors_json": json.dumps(get_unit_doctors_map(accessible_units, user=request.user)),
         },
+    )
+
+
+@feature_required("appointments.schedules")
+def schedule_edit_view(request, pk):
+    sc = get_object_or_404(DoctorSchedule.objects.select_related("doctor", "billing_unit"), pk=pk)
+    if not request.user.can_access_unit(sc.billing_unit):
+        raise PermissionDenied("You do not have access to this hospital unit.")
+    next_url = safe_next_url(request, reverse("appointments:schedule_list"))
+    form = DoctorScheduleForm(request.POST or None, instance=sc, user=request.user)
+    _attach_appointment_quick_add(form, request.user)
+    status_code = 200
+    if request.method == "POST":
+        if form.is_valid():
+            updated = form.save()
+            log_audit(request, "SCHEDULE_UPDATED", updated, f"Updated shift: {updated.doctor.display_name} ({updated.get_weekday_display()})")
+            messages.success(request, f"Updated clinic shift for {updated.doctor.display_name}.")
+            return modal_or_redirect(request, next_url)
+        status_code = 422
+    accessible_units = request.user.accessible_billing_units().filter(is_clinical=True)
+    return modal_or_page_render(
+        request,
+        "appointments/_schedule_edit_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "sc": sc,
+            "form": form,
+            "unit_doctors_json": json.dumps(get_unit_doctors_map(accessible_units, user=request.user)),
+            "next_url": next_url,
+            "cancel_url": next_url,
+            "modal_size_class": "max-w-lg",
+        },
+        status=status_code,
     )
 
 
@@ -774,7 +1115,6 @@ def slots_json_view(request):
 
 
 @feature_required("appointments.book")
-@transaction.atomic
 def quick_walkin_view(request):
     """
     1-Step Front Desk Walk-In Register -> Instant Token & Waiting Queue Entry.
@@ -789,6 +1129,7 @@ def quick_walkin_view(request):
             initial["existing_patient"] = p
 
     form = QuickWalkInTokenForm(request.POST or None, initial=initial, user=request.user)
+    _attach_appointment_quick_add(form, request.user)
     status_code = 200
     next_url = request.POST.get("next") or request.GET.get("next") or reverse("appointments:token_queue")
     if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
@@ -796,47 +1137,77 @@ def quick_walkin_view(request):
 
     if request.method == "POST":
         if form.is_valid():
-            today = timezone.localdate()
-            now = timezone.now()
-            patient = form.cleaned_data.get("existing_patient")
-            if not patient:
-                patient = Patient.objects.create(
-                    full_name=form.cleaned_data["full_name"],
-                    phone=form.cleaned_data["phone"],
-                    gender=form.cleaned_data.get("gender") or Patient.Gender.MALE,
-                    age_years=form.cleaned_data.get("age_years"),
+            created_inv = None
+            consult_order = None
+            want_consult_invoice = (
+                request.POST.get("create_consult_invoice") == "1"
+                and request.user.has_feature("billing.create_invoice")
+            )
+            want_push_fee = bool(form.cleaned_data.get("push_consult_fee")) or want_consult_invoice
+            with transaction.atomic():
+                today = timezone.localdate()
+                now = timezone.now()
+                patient = form.cleaned_data.get("existing_patient")
+                if not patient:
+                    patient = Patient.objects.create(
+                        full_name=form.cleaned_data["full_name"],
+                        phone=form.cleaned_data["phone"],
+                        gender=form.cleaned_data.get("gender") or Patient.Gender.MALE,
+                        age_years=form.cleaned_data.get("age_years"),
+                        created_by=request.user,
+                    )
+
+                unit = form.cleaned_data["billing_unit"]
+                doctor = form.cleaned_data["doctor"]
+                token_no = BillingUnit.allocate_token_number(unit.pk, today)
+                apt = Appointment.objects.create(
+                    patient=patient,
+                    billing_unit=unit,
+                    doctor=doctor,
+                    appointment_date=today,
+                    appointment_type=Appointment.AppointmentType.WALK_IN,
+                    source=Appointment.Source.WALK_IN,
+                    status=Appointment.Status.CHECKED_IN,
+                    token_number=token_no,
+                    checked_in_at=now,
+                    chief_reason=(form.cleaned_data.get("chief_reason") or "").strip(),
                     created_by=request.user,
                 )
 
-            unit = form.cleaned_data["billing_unit"]
-            doctor = form.cleaned_data["doctor"]
-            token_no = BillingUnit.allocate_token_number(unit.pk, today)
-            apt = Appointment.objects.create(
-                patient=patient,
-                billing_unit=unit,
-                doctor=doctor,
-                appointment_date=today,
-                appointment_type=Appointment.AppointmentType.WALK_IN,
-                source=Appointment.Source.WALK_IN,
-                status=Appointment.Status.CHECKED_IN,
-                token_number=token_no,
-                checked_in_at=now,
-                chief_reason=(form.cleaned_data.get("chief_reason") or "").strip(),
-                created_by=request.user,
-            )
+                if want_push_fee:
+                    consult_order = _push_consultation_billable_order(
+                        apt,
+                        request.user,
+                        custom_fee=form.cleaned_data.get("consult_fee"),
+                        custom_description=form.cleaned_data.get("consult_description"),
+                    )
+                    if consult_order and want_consult_invoice:
+                        created_inv = _create_consult_invoice_from_order(request, apt, consult_order)
 
-            if form.cleaned_data.get("push_consult_fee"):
-                _push_consultation_billable_order(apt, request.user)
-
-            log_audit(
-                request,
-                "WALKIN_TOKEN_ISSUED",
-                apt,
-                f"Issued Token {token_no} ({unit.name}) for {patient.uhid} — {patient.full_name}",
-            )
+                log_audit(
+                    request,
+                    "WALKIN_TOKEN_ISSUED",
+                    apt,
+                    f"Issued Token {token_no} ({unit.name}) for {patient.uhid} — {patient.full_name}",
+                )
+            from notifications.services import trigger_auto_notification
+            trigger_auto_notification("WALKIN_TOKEN", obj=apt, user=request.user)
+            if created_inv is not None:
+                trigger_auto_notification("INVOICE_CREATED", obj=created_inv, user=request.user)
+                messages.success(
+                    request,
+                    f"Token {token_no} issued & OPD Invoice {created_inv.invoice_number} (₹{created_inv.net_total}) created.",
+                )
+                return modal_or_redirect(request, reverse("billing:invoice_detail", args=[created_inv.pk]))
+            if want_push_fee and not consult_order:
+                messages.warning(
+                    request,
+                    "OPD consultation charge was ₹0.00 (no Consultation tariff or custom fee set), so no billing order was added.",
+                )
             messages.success(
                 request,
-                f"Token {token_no} issued for {patient.full_name} ({patient.uhid}) — added to {unit.name} Waiting Queue.",
+                f"Token {token_no} issued for {patient.full_name} ({patient.uhid}) — added to {unit.name} Waiting Queue."
+                + (f" OPD Charge ₹{consult_order.estimated_total} queued." if consult_order else ""),
             )
             return modal_or_redirect(request, next_url)
         status_code = 422
@@ -850,6 +1221,7 @@ def quick_walkin_view(request):
             "form": form,
             "next_url": next_url,
             "unit_doctors_json": json.dumps(get_unit_doctors_map(clinical_units, user=request.user)),
+            "opd_fee_defaults_json": json.dumps(get_opd_fee_defaults_map(clinical_units, user=request.user)),
             "modal_size_class": "max-w-2xl",
             "cancel_url": next_url,
         },
@@ -908,7 +1280,6 @@ def token_queue_view(request):
 
 @feature_required("appointments.view", "appointments.book", "dental.queue", "dental.clinical", "eye.queue", "eye.optometry", "eye.exam")
 @require_POST
-@transaction.atomic
 def call_next_token_view(request, unit_id):
     """Call the earliest waiting patient token for a hospital unit."""
     unit = get_object_or_404(BillingUnit, pk=unit_id, is_active=True, is_clinical=True)
@@ -917,33 +1288,36 @@ def call_next_token_view(request, unit_id):
     today = timezone.localdate()
     now = timezone.now()
 
-    next_apt = (
-        Appointment.objects.select_for_update()
-        .filter(
-            billing_unit=unit,
-            appointment_date=today,
-            status__in=[Appointment.Status.CHECKED_IN, Appointment.Status.OPTOMETRY],
+    with transaction.atomic():
+        next_apt = (
+            Appointment.objects.select_for_update()
+            .filter(
+                billing_unit=unit,
+                appointment_date=today,
+                status__in=[Appointment.Status.CHECKED_IN, Appointment.Status.OPTOMETRY],
+            )
+            .order_by("checked_in_at", "token_number", "created_at")
+            .first()
         )
-        .order_by("checked_in_at", "token_number", "created_at")
-        .first()
-    )
-    if not next_apt:
-        messages.info(request, f"No patients currently waiting in {unit.name}.")
-        return redirect("appointments:token_queue")
+        if not next_apt:
+            messages.info(request, f"No patients currently waiting in {unit.name}.")
+            return redirect("appointments:token_queue")
 
-    if not next_apt.token_number:
-        next_apt.token_number = BillingUnit.allocate_token_number(unit.pk, today)
-    next_apt.status = Appointment.Status.CALLED
-    next_apt.checked_in_at = next_apt.checked_in_at or now
-    next_apt.called_at = now
-    next_apt.save(update_fields=["token_number", "status", "checked_in_at", "called_at", "updated_at"])
+        if not next_apt.token_number:
+            next_apt.token_number = BillingUnit.allocate_token_number(unit.pk, today)
+        next_apt.status = Appointment.Status.CALLED
+        next_apt.checked_in_at = next_apt.checked_in_at or now
+        next_apt.called_at = now
+        next_apt.save(update_fields=["token_number", "status", "checked_in_at", "called_at", "updated_at"])
 
-    log_audit(
-        request,
-        "APPOINTMENT_CALL_NEXT",
-        next_apt,
-        f"Called Token {next_apt.token_number} — {next_apt.patient.full_name} ({unit.name})",
-    )
+        log_audit(
+            request,
+            "APPOINTMENT_CALL_NEXT",
+            next_apt,
+            f"Called Token {next_apt.token_number} — {next_apt.patient.full_name} ({unit.name})",
+        )
+    from notifications.services import trigger_auto_notification
+    trigger_auto_notification("TOKEN_CALLED", obj=next_apt, user=request.user)
     messages.success(
         request,
         f"Now Calling Token {next_apt.token_number} — {next_apt.patient.full_name} to {next_apt.doctor.display_name}.",

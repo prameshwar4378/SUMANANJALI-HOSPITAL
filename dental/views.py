@@ -1,3 +1,5 @@
+import json
+from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -11,12 +13,22 @@ from accounts.mixins import feature_required
 from appointments.forms import FollowUpPlanForm
 from appointments.models import Appointment, FollowUpPlan
 from appointments.queue_utils import apply_opd_queue_status_tabs
-from billing.models import BillableOrder
+from billing.models import BillableOrder, ServiceItem, get_visit_billing_context
+from core.forms import attach_quick_add
 from core.models import BillingUnit
-from core.utils import log_audit, modal_or_page_render, modal_or_redirect, paginate_queryset, safe_next_url
+from core.utils import (
+    is_modal_request,
+    log_audit,
+    modal_or_page_render,
+    modal_or_redirect,
+    paginate_queryset,
+    safe_next_url,
+)
 from prescriptions.forms import CrossReferralForm
 from prescriptions.models import CrossReferral, MedicinePrescription, MedicinePrescriptionItem
+from prescriptions.views import get_rx_catalog_payload
 from .forms import (
+    DentalAttachmentEditForm,
     DentalAttachmentForm,
     DentalConsultationForm,
     DentalLabOrderForm,
@@ -34,9 +46,11 @@ from .models import (
     PEDIATRIC_LOWER_RIGHT,
     PEDIATRIC_UPPER_LEFT,
     PEDIATRIC_UPPER_RIGHT,
+    DentalAttachment,
     DentalConsultation,
     DentalLabOrder,
     DentalTreatmentPlan,
+    DentalTreatmentSitting,
     ToothChartEntry,
 )
 
@@ -78,7 +92,6 @@ def dental_queue_view(request):
 
 
 @feature_required("dental.clinical")
-@transaction.atomic
 def dental_consult_view(request, appointment_id):
     _require_dental_unit(request.user)
     apt = get_object_or_404(
@@ -122,22 +135,30 @@ def dental_consult_view(request, appointment_id):
         action = request.POST.get("action")
 
         if action == "complete_visit":
-            apt.status = Appointment.Status.COMPLETED
-            apt.completed_at = timezone.now()
-            apt.save(update_fields=["status", "completed_at", "updated_at"])
-            log_audit(request, "DENTAL_VISIT_COMPLETED", consultation, f"Completed dental visit {apt.appointment_no}")
+            with transaction.atomic():
+                apt.status = Appointment.Status.COMPLETED
+                apt.completed_at = timezone.now()
+                apt.save(update_fields=["status", "completed_at", "updated_at"])
+                log_audit(request, "DENTAL_VISIT_COMPLETED", consultation, f"Completed dental visit {apt.appointment_no}")
+            from notifications.services import trigger_auto_notification
+            trigger_auto_notification("APPOINTMENT_COMPLETED", obj=apt, user=request.user)
             messages.success(request, f"Completed Dental visit for {patient.full_name} ({apt.token_number or apt.appointment_no}).")
             return redirect("dental:queue")
 
         if action == "save_consult":
             consult_form = DentalConsultationForm(request.POST, instance=consultation)
             if consult_form.is_valid():
-                consult_form.save()
-                if request.POST.get("mark_completed") == "1":
-                    apt.status = Appointment.Status.COMPLETED
-                    apt.completed_at = timezone.now()
-                    apt.save(update_fields=["status", "completed_at", "updated_at"])
-                log_audit(request, "DENTAL_CONSULT_SAVED", consultation, f"Saved dental EMR for {patient.uhid}")
+                marked_complete = request.POST.get("mark_completed") == "1"
+                with transaction.atomic():
+                    consult_form.save()
+                    if marked_complete:
+                        apt.status = Appointment.Status.COMPLETED
+                        apt.completed_at = timezone.now()
+                        apt.save(update_fields=["status", "completed_at", "updated_at"])
+                    log_audit(request, "DENTAL_CONSULT_SAVED", consultation, f"Saved dental EMR for {patient.uhid}")
+                if marked_complete:
+                    from notifications.services import trigger_auto_notification
+                    trigger_auto_notification("APPOINTMENT_COMPLETED", obj=apt, user=request.user)
                 messages.success(request, "Dental consultation saved.")
                 return redirect("dental:consult", appointment_id=apt.pk)
 
@@ -171,7 +192,10 @@ def dental_consult_view(request, appointment_id):
                     tp.procedure_name = tp.service_item.name
                 tp.save()
 
-                if plan_form.cleaned_data.get("push_to_billing") and tp.service_item:
+                est_fee = tp.estimated_cost if (tp.estimated_cost and tp.estimated_cost > Decimal("0.00")) else (
+                    tp.service_item.default_price if tp.service_item else Decimal("0.00")
+                )
+                if plan_form.cleaned_data.get("push_to_billing") and (tp.service_item or est_fee > Decimal("0.00")):
                     desc = tp.procedure_name
                     if tp.tooth_numbers:
                         desc += f" (Teeth: {tp.tooth_numbers})"
@@ -182,11 +206,11 @@ def dental_consult_view(request, appointment_id):
                         service_item=tp.service_item,
                         description=desc[:220],
                         quantity=1,
-                        unit_price=tp.estimated_cost or tp.service_item.default_price,
-                        tax_percent=tp.service_item.tax_percent,
+                        unit_price=est_fee,
+                        tax_percent=tp.service_item.tax_percent if tp.service_item else Decimal("0.00"),
                         ordered_by=request.user,
                     )
-                    messages.success(request, f"Treatment '{tp.procedure_name}' added & sent to Dental Billing.")
+                    messages.success(request, f"Treatment '{tp.procedure_name}' (₹{est_fee}) added & sent to Dental Billing.")
                 else:
                     messages.success(request, f"Treatment plan '{tp.procedure_name}' added.")
                 return redirect("dental:consult", appointment_id=apt.pk)
@@ -229,30 +253,52 @@ def dental_consult_view(request, appointment_id):
             freqs = request.POST.getlist("med_frequency")
             durs = request.POST.getlist("med_duration")
             insts = request.POST.getlist("med_instructions")
-            valid = [
-                (n.strip(), dosages[i].strip(), freqs[i].strip(), durs[i].strip(), insts[i].strip())
-                for i, n in enumerate(names)
-                if n.strip()
-            ]
-            if valid:
-                rx = MedicinePrescription.objects.create(
-                    patient=patient,
-                    source_unit=apt.billing_unit,
-                    appointment=apt,
-                    prescribed_by=request.user,
-                    notes=(request.POST.get("rx_notes") or "").strip(),
-                )
-                for n, d, f, du, ins in valid:
-                    MedicinePrescriptionItem.objects.create(
-                        prescription=rx,
-                        medicine_name=n,
-                        dosage=d,
-                        site_or_eye="Oral / Dental",
-                        frequency=f or "1-0-1",
-                        duration=du or "5 Days",
-                        instructions=ins,
+            valid = []
+            seen_names = set()
+            skipped_dups = 0
+            for i, raw_n in enumerate(names):
+                clean_n = (raw_n or "").strip()
+                if not clean_n:
+                    continue
+                key = clean_n.lower()
+                if key in seen_names:
+                    skipped_dups += 1
+                    continue
+                seen_names.add(key)
+                valid.append(
+                    (
+                        clean_n,
+                        dosages[i].strip() if i < len(dosages) else "",
+                        freqs[i].strip() if i < len(freqs) else "",
+                        durs[i].strip() if i < len(durs) else "",
+                        insts[i].strip() if i < len(insts) else "",
                     )
-                messages.success(request, f"Prescription {rx.rx_number} issued and shared with Medical staff.")
+                )
+            if valid:
+                with transaction.atomic():
+                    rx = MedicinePrescription.objects.create(
+                        patient=patient,
+                        source_unit=apt.billing_unit,
+                        appointment=apt,
+                        prescribed_by=request.user,
+                        notes=(request.POST.get("rx_notes") or "").strip(),
+                    )
+                    for n, d, f, du, ins in valid:
+                        MedicinePrescriptionItem.objects.create(
+                            prescription=rx,
+                            medicine_name=n[:180],
+                            dosage=d[:80],
+                            site_or_eye="Oral / Dental",
+                            frequency=(f or "1-0-1")[:80],
+                            duration=(du or "5 Days")[:60],
+                            instructions=ins[:200],
+                        )
+                from notifications.services import trigger_auto_notification
+                trigger_auto_notification("MEDICINE_RX", obj=rx, user=request.user)
+                if skipped_dups:
+                    messages.warning(request, f"Prescription {rx.rx_number} issued ({skipped_dups} duplicate medicine row skipped).")
+                else:
+                    messages.success(request, f"Prescription {rx.rx_number} issued and shared with Medical staff.")
             else:
                 messages.error(request, "Add at least one medicine name.")
             return redirect("dental:consult", appointment_id=apt.pk)
@@ -294,6 +340,30 @@ def dental_consult_view(request, appointment_id):
         .order_by("-created_at")[:5]
     )
 
+    if request.user.has_feature("billing.services"):
+        attach_quick_add(
+            plan_form.fields["service_item"],
+            f"{reverse('billing:service_create')}?inline=1&unit={apt.billing_unit_id}",
+            "Add New Dental Service",
+            size="md",
+        )
+    if request.user.has_feature("admin.billing_units"):
+        attach_quick_add(
+            referral_form.fields["to_unit"],
+            f"{reverse('core:billing_unit_create')}?inline=1&clinical=1",
+            "Add New Billing Unit",
+            size="lg",
+        )
+
+    dental_services_json = json.dumps(
+        {
+            str(s.pk): {"name": s.name, "price": str(s.default_price)}
+            for s in ServiceItem.objects.filter(is_active=True, billing_unit=apt.billing_unit)
+        }
+    )
+    visit_billing_ctx = get_visit_billing_context(patient, apt.billing_unit, request.user)
+    rx_meds, rx_groups = get_rx_catalog_payload(apt.billing_unit)
+
     return render(
         request,
         "dental/dental_consult.html",
@@ -330,6 +400,11 @@ def dental_consult_view(request, appointment_id):
             "lab_orders": patient.dental_lab_orders.all(),
             "attachments": patient.dental_attachments.all(),
             "med_rxs": apt.medicine_prescriptions.prefetch_related("items").all(),
+            "dental_services_json": dental_services_json,
+            "rx_medicines_json": json.dumps(rx_meds),
+            "rx_groups": rx_groups,
+            "rx_groups_json": json.dumps(rx_groups),
+            **visit_billing_ctx,
         },
     )
 
@@ -354,6 +429,13 @@ def dental_plan_detail_view(request, plan_id):
     next_url = safe_next_url(request, default_next)
 
     form = DentalTreatmentPlanUpdateForm(request.POST or None, instance=plan)
+    if request.user.has_feature("billing.services"):
+        attach_quick_add(
+            form.fields["service_item"],
+            f"{reverse('billing:service_create')}?inline=1&unit={apt.billing_unit_id}",
+            "Add New Dental Service",
+            size="md",
+        )
     status_code = 200
     if request.method == "POST":
         action = (request.POST.get("action") or "update_plan").strip()
@@ -450,3 +532,355 @@ def dental_lab_status_view(request, pk):
         order.save(update_fields=["status", "updated_at"])
         messages.success(request, f"Lab order updated to {order.get_status_display()}.")
     return redirect(safe_next_url(request, reverse("dental:lab_orders")))
+
+
+def _default_dental_next(patient, consultation=None):
+    if consultation and consultation.appointment_id:
+        return reverse("dental:consult", args=[consultation.appointment_id])
+    return f"{reverse('patients:patient_detail', args=[patient.pk])}?tab=tab-dental"
+
+
+@feature_required("dental.clinical")
+@transaction.atomic
+def dental_tooth_edit_view(request, pk):
+    _require_dental_unit(request.user)
+    entry = get_object_or_404(
+        ToothChartEntry.objects.select_related("patient", "consultation", "consultation__appointment"),
+        pk=pk,
+    )
+    next_url = safe_next_url(request, _default_dental_next(entry.patient, entry.consultation))
+    form = ToothChartEntryForm(request.POST or None, instance=entry)
+    status_code = 200
+    if request.method == "POST":
+        if form.is_valid():
+            updated = form.save(commit=False)
+            updated.tooth_number = (updated.tooth_number or "").strip()
+            updated.updated_by = request.user
+            updated.save()
+            log_audit(
+                request,
+                "TOOTH_ENTRY_UPDATED",
+                updated,
+                f"Updated Tooth #{updated.tooth_number} ({updated.get_condition_display()}) for {entry.patient.uhid}",
+            )
+            messages.success(request, f"Tooth #{updated.tooth_number} updated.")
+            return modal_or_redirect(request, next_url)
+        status_code = 422
+    return modal_or_page_render(
+        request,
+        "dental/_child_edit_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "form": form,
+            "modal_title": f"Edit Tooth Condition — #{entry.tooth_number}",
+            "modal_subtitle": f"{entry.patient.full_name} ({entry.patient.uhid})",
+            "submit_label": "Save Tooth Changes",
+            "grid_cols": 1,
+            "full_width_fields": (),
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
+        status=status_code,
+    )
+
+
+@feature_required("dental.clinical")
+@transaction.atomic
+def dental_tooth_delete_view(request, pk):
+    _require_dental_unit(request.user)
+    entry = get_object_or_404(
+        ToothChartEntry.objects.select_related("patient", "consultation", "consultation__appointment"),
+        pk=pk,
+    )
+    next_url = safe_next_url(request, _default_dental_next(entry.patient, entry.consultation))
+    if request.method == "POST":
+        label = f"Tooth #{entry.tooth_number} ({entry.get_condition_display()})"
+        uhid = entry.patient.uhid
+        entry.delete()
+        log_audit(request, "TOOTH_ENTRY_DELETED", None, f"Deleted {label} for {uhid}")
+        messages.success(request, f"Removed {label}.")
+        return modal_or_redirect(request, next_url)
+
+    return modal_or_page_render(
+        request,
+        "dental/_child_delete_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "can_delete": True,
+            "modal_title": "Remove Tooth Chart Entry",
+            "item_title": f"Tooth #{entry.tooth_number} — {entry.get_condition_display()}",
+            "item_subtitle": f"{entry.patient.full_name} ({entry.patient.uhid})",
+            "delete_warning": "This removes the condition entry from the odontogram chart.",
+            "confirm_label": "Yes, Remove Entry",
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
+    )
+
+
+@feature_required("dental.clinical")
+@transaction.atomic
+def dental_sitting_edit_view(request, pk):
+    _require_dental_unit(request.user)
+    sitting = get_object_or_404(
+        DentalTreatmentSitting.objects.select_related(
+            "treatment_plan", "treatment_plan__patient", "treatment_plan__consultation__appointment"
+        ),
+        pk=pk,
+    )
+    plan = sitting.treatment_plan
+    next_url = safe_next_url(request, _default_dental_next(plan.patient, plan.consultation))
+    form = DentalTreatmentSittingForm(request.POST or None, instance=sitting)
+    status_code = 200
+    if request.method == "POST":
+        if form.is_valid():
+            updated = form.save(commit=False)
+            updated.performed_by = updated.performed_by or request.user
+            updated.save()
+            plan.sync_sitting_progress(allow_rollback=True)
+            log_audit(
+                request,
+                "DENTAL_SITTING_UPDATED",
+                updated,
+                f"Updated Sitting #{updated.sitting_number} for {plan.procedure_name} ({plan.patient.uhid})",
+            )
+            messages.success(request, f"Sitting #{updated.sitting_number} updated.")
+            return modal_or_redirect(request, next_url)
+        status_code = 422
+    return modal_or_page_render(
+        request,
+        "dental/_child_edit_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "form": form,
+            "modal_title": f"Edit Sitting #{sitting.sitting_number} — {plan.procedure_name}",
+            "modal_subtitle": f"{plan.patient.full_name} ({plan.patient.uhid})",
+            "submit_label": "Save Sitting Changes",
+            "grid_cols": 2,
+            "full_width_fields": ("stage_notes", "is_completed"),
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
+        status=status_code,
+    )
+
+
+@feature_required("dental.clinical")
+@transaction.atomic
+def dental_sitting_delete_view(request, pk):
+    _require_dental_unit(request.user)
+    sitting = get_object_or_404(
+        DentalTreatmentSitting.objects.select_related(
+            "treatment_plan", "treatment_plan__patient", "treatment_plan__consultation__appointment"
+        ),
+        pk=pk,
+    )
+    plan = sitting.treatment_plan
+    next_url = safe_next_url(request, _default_dental_next(plan.patient, plan.consultation))
+    if request.method == "POST":
+        sit_no = sitting.sitting_number
+        proc = plan.procedure_name
+        uhid = plan.patient.uhid
+        sitting.delete()
+        plan.sync_sitting_progress(allow_rollback=True)
+        log_audit(request, "DENTAL_SITTING_DELETED", plan, f"Deleted Sitting #{sit_no} on '{proc}' for {uhid}")
+        messages.success(request, f"Deleted Sitting #{sit_no} from '{proc}'.")
+        return modal_or_redirect(request, next_url)
+
+    return modal_or_page_render(
+        request,
+        "dental/_child_delete_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "can_delete": True,
+            "modal_title": "Delete Treatment Sitting",
+            "item_title": f"Sitting #{sitting.sitting_number} — {plan.procedure_name}",
+            "item_subtitle": f"{plan.patient.full_name} ({plan.patient.uhid}) • {sitting.sitting_date}",
+            "delete_warning": "Deleting this sitting will automatically recalculate the treatment plan's completed sitting progress.",
+            "confirm_label": "Yes, Delete Sitting",
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
+    )
+
+
+@feature_required("dental.lab_orders", "dental.clinical")
+@transaction.atomic
+def dental_lab_edit_view(request, pk):
+    _require_dental_unit(request.user)
+    order = get_object_or_404(
+        DentalLabOrder.objects.select_related("patient", "consultation", "consultation__appointment"),
+        pk=pk,
+    )
+    next_url = safe_next_url(request, reverse("dental:lab_orders"))
+    form = DentalLabOrderForm(request.POST or None, instance=order)
+    status_code = 200
+    if request.method == "POST":
+        if form.is_valid():
+            updated = form.save()
+            log_audit(
+                request,
+                "DENTAL_LAB_ORDER_UPDATED",
+                updated,
+                f"Updated lab order ({updated.prosthesis_type}) for {order.patient.uhid}",
+            )
+            messages.success(request, f"Lab order '{updated.prosthesis_type}' updated.")
+            return modal_or_redirect(request, next_url)
+        status_code = 422
+    return modal_or_page_render(
+        request,
+        "dental/_child_edit_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "form": form,
+            "modal_title": f"Edit Dental Lab Order — {order.prosthesis_type}",
+            "modal_subtitle": f"{order.patient.full_name} ({order.patient.uhid}) • Teeth #{order.tooth_numbers}",
+            "submit_label": "Save Lab Order",
+            "grid_cols": 2,
+            "full_width_fields": ("notes",),
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
+        status=status_code,
+    )
+
+
+@feature_required("dental.lab_orders", "dental.clinical")
+@transaction.atomic
+def dental_lab_delete_view(request, pk):
+    _require_dental_unit(request.user)
+    order = get_object_or_404(
+        DentalLabOrder.objects.select_related("patient", "consultation", "consultation__appointment"),
+        pk=pk,
+    )
+    next_url = safe_next_url(request, reverse("dental:lab_orders"))
+    can_delete = order.status != DentalLabOrder.Status.DELIVERED
+    block_reason = (
+        "Delivered / cemented dental lab orders cannot be deleted to preserve permanent prosthesis delivery history. "
+        "Edit the notes or status instead if a correction is needed."
+    )
+    if request.method == "POST":
+        if not can_delete:
+            if is_modal_request(request):
+                return modal_or_page_render(
+                    request,
+                    "dental/_child_delete_modal.html",
+                    "components/_modal_wrapper.html",
+                    {
+                        "can_delete": False,
+                        "blocked_title": "Cannot Delete Delivered Lab Order",
+                        "item_title": f"{order.prosthesis_type} (#{order.tooth_numbers})",
+                        "item_subtitle": f"{order.patient.full_name} ({order.patient.uhid}) • Lab: {order.lab_name}",
+                        "block_reason": block_reason,
+                        "next_url": next_url,
+                        "cancel_url": next_url,
+                    },
+                    status=422,
+                )
+            messages.error(request, block_reason)
+            return redirect(next_url)
+
+        desc = f"{order.prosthesis_type} (#{order.tooth_numbers})"
+        uhid = order.patient.uhid
+        order.delete()
+        log_audit(request, "DENTAL_LAB_ORDER_DELETED", None, f"Deleted dental lab order '{desc}' for {uhid}")
+        messages.success(request, f"Deleted dental lab order '{desc}'.")
+        return modal_or_redirect(request, next_url)
+
+    return modal_or_page_render(
+        request,
+        "dental/_child_delete_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "can_delete": can_delete,
+            "modal_title": "Delete Dental Lab Order",
+            "blocked_title": "Cannot Delete Delivered Lab Order",
+            "item_title": f"{order.prosthesis_type} (#{order.tooth_numbers})",
+            "item_subtitle": f"{order.patient.full_name} ({order.patient.uhid}) • Lab: {order.lab_name} • {order.get_status_display()}",
+            "delete_warning": "This permanently removes the un-delivered lab order record.",
+            "block_reason": block_reason,
+            "confirm_label": "Yes, Delete Lab Order",
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
+        status=200 if can_delete else 422,
+    )
+
+
+@feature_required("dental.clinical")
+@transaction.atomic
+def dental_attachment_edit_view(request, pk):
+    _require_dental_unit(request.user)
+    att = get_object_or_404(
+        DentalAttachment.objects.select_related("patient", "consultation", "consultation__appointment"),
+        pk=pk,
+    )
+    next_url = safe_next_url(request, _default_dental_next(att.patient, att.consultation))
+    form = DentalAttachmentEditForm(request.POST or None, instance=att)
+    status_code = 200
+    if request.method == "POST":
+        if form.is_valid():
+            updated = form.save()
+            log_audit(
+                request,
+                "DENTAL_ATTACHMENT_UPDATED",
+                updated,
+                f"Updated dental scan metadata '{updated.title}' for {att.patient.uhid}",
+            )
+            messages.success(request, f"Scan details updated for '{updated.title}'.")
+            return modal_or_redirect(request, next_url)
+        status_code = 422
+    return modal_or_page_render(
+        request,
+        "dental/_child_edit_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "form": form,
+            "modal_title": "Edit Scan / Attachment Details",
+            "modal_subtitle": f"{att.patient.full_name} ({att.patient.uhid})",
+            "submit_label": "Save Scan Details",
+            "grid_cols": 1,
+            "full_width_fields": (),
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
+        status=status_code,
+    )
+
+
+@feature_required("dental.clinical")
+@transaction.atomic
+def dental_attachment_delete_view(request, pk):
+    _require_dental_unit(request.user)
+    att = get_object_or_404(
+        DentalAttachment.objects.select_related("patient", "consultation", "consultation__appointment"),
+        pk=pk,
+    )
+    next_url = safe_next_url(request, _default_dental_next(att.patient, att.consultation))
+    if request.method == "POST":
+        title = att.title
+        uhid = att.patient.uhid
+        stored_name = att.file.name if att.file else ""
+        storage = att.file.storage if att.file else None
+        att.delete()
+        if storage and stored_name:
+            transaction.on_commit(lambda s=storage, fn=stored_name: s.delete(fn))
+        log_audit(request, "DENTAL_ATTACHMENT_DELETED", None, f"Deleted dental scan '{title}' for {uhid}")
+        messages.success(request, f"Removed dental scan '{title}'.")
+        return modal_or_redirect(request, next_url)
+
+    return modal_or_page_render(
+        request,
+        "dental/_child_delete_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "can_delete": True,
+            "modal_title": "Delete X-Ray / Scan Attachment",
+            "item_title": f"{att.get_attachment_type_display()}: {att.title}",
+            "item_subtitle": f"{att.patient.full_name} ({att.patient.uhid})",
+            "delete_warning": "This permanently deletes the scan record and uploaded image/PDF file.",
+            "confirm_label": "Yes, Delete Scan",
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
+    )

@@ -2,6 +2,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -15,6 +16,7 @@ from billing.models import BillableOrder, Invoice
 from core.models import BillingUnit
 from core.utils import (
     filter_by_search_tokens,
+    is_modal_request,
     log_audit,
     modal_or_page_render,
     modal_or_redirect,
@@ -24,7 +26,12 @@ from core.utils import (
 from dental.forms import DentalTreatmentSittingForm
 from dental.models import DentalLabOrder, DentalTreatmentPlan
 from ophthalmology.models import EyeSurgeryRecord
-from .forms import PatientAllergyForm, PatientMedicalProfileForm, PatientRegistrationForm
+from .forms import (
+    PatientAllergyEditForm,
+    PatientAllergyForm,
+    PatientMedicalProfileForm,
+    PatientRegistrationForm,
+)
 from .models import Patient, PatientAllergy, PatientMedicalHistoryLog, PatientMedicalProfile
 
 ALLOWED_PATIENT_TABS = {
@@ -110,6 +117,8 @@ def patient_create_view(request):
             patient.created_by = request.user
             patient.save()
             log_audit(request, "PATIENT_REGISTERED", patient, f"Registered {patient.uhid} — {patient.full_name}")
+            from notifications.services import trigger_auto_notification
+            trigger_auto_notification("PATIENT_REGISTER", obj=patient, user=request.user)
             if is_inline:
                 return JsonResponse(
                     {
@@ -198,6 +207,90 @@ def patient_edit_view(request, pk):
             "cancel_url": next_url,
         },
         status=status_code,
+    )
+
+
+def _patient_linked_refs(patient):
+    """Collect human-readable clinical, financial, or dependent blockers before allowing UHID deletion."""
+    refs = []
+    profile = getattr(patient, "medical_profile", None)
+    if profile and (
+        profile.safety_flags
+        or (profile.other_conditions or "").strip()
+        or (profile.current_medications or "").strip()
+        or (profile.habits or "").strip()
+        or (profile.past_dental_history or "").strip()
+        or (profile.past_ocular_history or "").strip()
+    ):
+        refs.append("Medical History Profile details")
+
+    skip_models = {"PatientMedicalProfile", "PatientMedicalHistoryLog", "NotificationLog"}
+    for rel in Patient._meta.related_objects:
+        model_cls = rel.related_model
+        if model_cls.__name__ in skip_models:
+            continue
+        cnt = model_cls._base_manager.filter(**{rel.field.name: patient}).count()
+        if cnt:
+            label = (
+                "Household dependents"
+                if model_cls is Patient
+                else str(model_cls._meta.verbose_name_plural).capitalize()
+            )
+            refs.append(f"{label}: {cnt}")
+    return refs
+
+
+@feature_required("patients.manage")
+@transaction.atomic
+def patient_delete_view(request, pk):
+    patient = get_object_or_404(Patient.objects.select_related("medical_profile"), pk=pk)
+    list_url = reverse("patients:patient_list")
+    detail_url = reverse("patients:patient_detail", args=[patient.pk])
+    next_url = safe_next_url(request, list_url)
+    linked_refs = _patient_linked_refs(patient)
+    can_delete = len(linked_refs) == 0
+
+    if request.method == "POST":
+        if not can_delete:
+            if is_modal_request(request):
+                return modal_or_page_render(
+                    request,
+                    "patients/_patient_delete_modal.html",
+                    "components/_modal_wrapper.html",
+                    {
+                        "patient": patient,
+                        "can_delete": False,
+                        "linked_refs": linked_refs,
+                        "next_url": detail_url,
+                        "cancel_url": detail_url,
+                    },
+                    status=422,
+                )
+            messages.error(
+                request,
+                f"Cannot delete {patient.uhid} because linked records exist ({'; '.join(linked_refs)}).",
+            )
+            return redirect(detail_url)
+
+        uhid = patient.uhid
+        full_name = patient.full_name
+        patient.delete()
+        log_audit(request, "PATIENT_DELETED", None, f"Deleted empty patient {uhid} ({full_name})")
+        messages.success(request, f"Deleted empty patient record {uhid} ({full_name}).")
+        return modal_or_redirect(request, next_url)
+
+    return modal_or_page_render(
+        request,
+        "patients/_patient_delete_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "patient": patient,
+            "can_delete": can_delete,
+            "linked_refs": linked_refs,
+            "next_url": next_url if can_delete else detail_url,
+            "cancel_url": detail_url,
+        },
+        status=200 if can_delete else 422,
     )
 
 
@@ -381,7 +474,13 @@ def patient_detail_view(request, pk):
     pending_orders = None
     billing_summary = None
     if user.has_any_feature("billing.invoices", "billing.create_invoice"):
-        invoices = list(patient.invoices.filter(billing_unit__in=accessible_units).select_related("billing_unit", "doctor"))
+        invoices = list(
+            patient.invoices.filter(billing_unit__in=accessible_units)
+            .select_related("billing_unit", "doctor")
+            .prefetch_related("payments")
+        )
+        for inv in invoices:
+            inv.can_edit_now = inv.can_user_edit(user)
     if user.has_any_feature("billing.orders", "billing.create_invoice", "billing.invoices") or can_open_invoice_modal:
         pending_orders = list(
             patient.billable_orders.filter(billing_unit__in=accessible_units, status=BillableOrder.Status.PENDING)
@@ -395,6 +494,24 @@ def patient_detail_view(request, pk):
         total_due = sum((inv.due_amount for inv in valid_invoices), Decimal("0.00"))
         pending_total = sum((o.estimated_total for o in (pending_orders or [])), Decimal("0.00"))
         due_invoices = [inv for inv in valid_invoices if inv.due_amount > Decimal("0.00")]
+        pending_unit_groups = {}
+        for ord_obj in (pending_orders or []):
+            grp = pending_unit_groups.setdefault(
+                ord_obj.billing_unit_id,
+                {"unit": ord_obj.billing_unit, "ids": [], "total": Decimal("0.00")},
+            )
+            grp["ids"].append(str(ord_obj.pk))
+            grp["total"] += ord_obj.estimated_total
+        bulk_bill_unit_links = [
+            {
+                "unit": grp["unit"],
+                "count": len(grp["ids"]),
+                "total": grp["total"].quantize(Decimal("0.01")),
+                "query": "&".join(f"orders={oid}" for oid in grp["ids"]),
+            }
+            for grp in pending_unit_groups.values()
+            if len(grp["ids"]) > 1
+        ]
         billing_summary = {
             "invoice_count": len(valid_invoices),
             "total_billed": total_billed,
@@ -404,6 +521,7 @@ def patient_detail_view(request, pk):
             "pending_orders_total": pending_total,
             "combined_outstanding": (total_due + pending_total).quantize(Decimal("0.01")),
             "first_due_invoice": due_invoices[0] if due_invoices else None,
+            "bulk_bill_unit_links": bulk_bill_unit_links,
         }
 
     active_dental_plans = [tp for tp in (dental_plans or []) if tp.status in ("PLANNED", "IN_PROGRESS")]
@@ -536,9 +654,89 @@ def allergy_add_view(request, pk):
         {
             "form": form,
             "patient": patient,
+            "is_edit": False,
+            "next_url": f"{reverse('patients:patient_detail', args=[patient.pk])}?tab=tab-medical",
             "cancel_url": reverse("patients:patient_detail", args=[patient.pk]),
         },
         status=status_code,
+    )
+
+
+@feature_required("patients.medical_history")
+@transaction.atomic
+def allergy_edit_view(request, pk, allergy_id):
+    patient = get_object_or_404(Patient, pk=pk)
+    allergy = get_object_or_404(PatientAllergy, pk=allergy_id, patient=patient)
+    default_next = f"{reverse('patients:patient_detail', args=[patient.pk])}?tab=tab-medical"
+    next_url = safe_next_url(request, default_next)
+    form = PatientAllergyEditForm(request.POST or None, instance=allergy)
+    status_code = 200
+    if request.method == "POST":
+        if form.is_valid():
+            updated = form.save()
+            PatientMedicalHistoryLog.objects.create(
+                patient=patient,
+                changed_by=request.user,
+                section="ALLERGY_UPDATED",
+                summary=f"Updated allergy: {updated.allergen_name} ({updated.get_severity_display()})",
+                snapshot={
+                    "allergen": updated.allergen_name,
+                    "category": updated.category,
+                    "severity": updated.severity,
+                    "is_active": updated.is_active,
+                },
+            )
+            log_audit(request, "ALLERGY_UPDATED", updated, f"Updated allergy {updated.allergen_name} for {patient.uhid}")
+            messages.success(request, f"Updated allergy '{updated.allergen_name}'.")
+            return modal_or_redirect(request, next_url)
+        status_code = 422
+    return modal_or_page_render(
+        request,
+        "patients/_allergy_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "form": form,
+            "patient": patient,
+            "allergy": allergy,
+            "is_edit": True,
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
+        status=status_code,
+    )
+
+
+@feature_required("patients.medical_history")
+@transaction.atomic
+def allergy_delete_view(request, pk, allergy_id):
+    patient = get_object_or_404(Patient, pk=pk)
+    allergy = get_object_or_404(PatientAllergy, pk=allergy_id, patient=patient)
+    default_next = f"{reverse('patients:patient_detail', args=[patient.pk])}?tab=tab-medical"
+    next_url = safe_next_url(request, default_next)
+    if request.method == "POST":
+        name = allergy.allergen_name
+        sev = allergy.get_severity_display()
+        allergy.delete()
+        PatientMedicalHistoryLog.objects.create(
+            patient=patient,
+            changed_by=request.user,
+            section="ALLERGY_DELETED",
+            summary=f"Removed allergy: {name} ({sev})",
+        )
+        log_audit(request, "ALLERGY_DELETED", patient, f"Removed allergy '{name}' from {patient.uhid}")
+        messages.success(request, f"Removed allergy '{name}'.")
+        return modal_or_redirect(request, next_url)
+
+    return modal_or_page_render(
+        request,
+        "patients/_allergy_delete_modal.html",
+        "components/_modal_wrapper.html",
+        {
+            "patient": patient,
+            "allergy": allergy,
+            "next_url": next_url,
+            "cancel_url": next_url,
+        },
     )
 
 

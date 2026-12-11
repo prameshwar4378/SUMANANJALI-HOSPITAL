@@ -71,12 +71,82 @@
       activeIndex = -1;
     }
 
+    let quickAddContainer = null;
+
+    function syncQuickAddFooter() {
+      if (isNavMode || !root.dataset.quickAddUrl) return;
+      if (quickAddContainer && quickAddContainer.parentNode) return;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'searchable-select-quick-add';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'searchable-select-quick-add-btn';
+      const addLabel = (root.dataset.quickAddLabel || 'Add New Record').trim();
+      btn.innerHTML =
+        `<span class="searchable-select-quick-add-plus" aria-hidden="true">` +
+        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">` +
+        `<line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>` +
+        `</svg></span>` +
+        `<span>${escapeHtml(addLabel)}</span>`;
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const baseUrl = root.dataset.quickAddUrl;
+        const size = root.dataset.quickAddSize || 'md';
+        const typed = textInput.value.trim();
+        let targetUrl = baseUrl;
+        try {
+          const url = new URL(baseUrl, window.location.origin);
+          url.searchParams.set('inline', '1');
+          if (typed) {
+            const parts = typed.split(/\s+/);
+            const phonePart = parts.find((t) => /^\+?[\d\-()]{6,}$/.test(t));
+            const nameParts = parts.filter((t) => t !== phonePart);
+            if (phonePart) url.searchParams.set('phone', phonePart);
+            if (nameParts.length) url.searchParams.set('name', nameParts.join(' '));
+            if (!phonePart && !nameParts.length && /^[\d\s+\-()]{3,}$/.test(typed)) {
+              url.searchParams.set('phone', typed);
+            }
+          }
+          targetUrl = url.pathname + url.search;
+        } catch (err) {}
+        closeMenu();
+        if (window.FormModal && typeof window.FormModal.openNested === 'function') {
+          window.FormModal.openNested(targetUrl, {
+            size,
+            onSuccess: (payload) => {
+              const rec = payload && (payload.record || payload.patient || (payload.id != null ? payload : null));
+              if (rec && rec.id != null) {
+                selectItem({
+                  id: rec.id,
+                  label: rec.label || rec.option_label || rec.name || String(rec.id),
+                  option_label: rec.option_label || rec.label || rec.name,
+                  name: rec.name,
+                  uhid: rec.uhid,
+                  phone: rec.phone,
+                });
+              }
+            },
+          });
+        }
+      });
+      wrap.appendChild(btn);
+      quickAddContainer = wrap;
+      listEl.insertAdjacentElement('afterend', wrap);
+    }
+
     function renderList() {
       listEl.innerHTML = '';
       if (countEl) countEl.textContent = isNavMode ? `${items.length} found` : `${items.length} available`;
+      syncQuickAddFooter();
 
       if (!items.length) {
-        listEl.innerHTML = '<div class="p-3 text-center text-xs text-muted-foreground">No matching patients found</div>';
+        listEl.innerHTML = '<div class="p-3 text-center text-xs text-muted-foreground">No matching records found</div>';
         return;
       }
 

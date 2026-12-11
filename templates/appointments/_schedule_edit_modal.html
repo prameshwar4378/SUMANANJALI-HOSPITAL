@@ -1,0 +1,52 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <h3 class="text-sm font-bold text-foreground">Edit Doctor Clinic Shift</h3>
+    <p class="text-[11px] text-muted-foreground mt-0.5">{{ sc.doctor.display_name }} • {{ sc.get_weekday_display }} ({{ sc.billing_unit.name }})</p>
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close (Esc)">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% url 'appointments:schedule_edit' sc.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-3 text-xs">
+    {% if form.non_field_errors %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-rose-600">{{ form.non_field_errors|join:", " }}</div>
+    {% endif %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {% for field in form %}
+        {% include "components/_form_field.html" with field=field %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Save Shift</button>
+  </div>
+</form>
+
+<script data-modal-script>
+(function () {
+  const unitDocs = {{ unit_doctors_json|safe }};
+  const unitSel = document.querySelector('#globalFormModalDialog #id_billing_unit') || document.getElementById('id_billing_unit');
+  const docSel = document.querySelector('#globalFormModalDialog #id_doctor') || document.getElementById('id_doctor');
+  if (!unitSel || !docSel) return;
+  unitSel.addEventListener('change', () => {
+    const docs = unitDocs[unitSel.value] || [];
+    if (docs.length && !docs.some(d => String(d.id) === String(docSel.value))) {
+      docSel.value = docs[0].id;
+      docSel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+})();
+</script>

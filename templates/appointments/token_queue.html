@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui_tags %}
+{% load ui_tags whatsapp_tags %}
 {% block title %}Waiting Token Queue — {{ hospital_name }}{% endblock %}
 {% block page_title %}Live Reception Waiting Queue &amp; Token Board ({{ today|date:"d M Y" }}){% endblock %}
 
@@ -110,6 +110,10 @@
                 <a href="{% url 'dental:consult' apt.pk %}" class="px-2 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">EMR</a>
               {% elif apt.billing_unit.code == 'EYE' and request.user|has_feature:'eye.exam' and request.user|can_access_unit:'EYE' %}
                 <a href="{% url 'ophthalmology:exam' apt.pk %}" class="px-2 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Eye Exam</a>
+              {% endif %}
+              {% wa_can_manual 'TOKEN_CALLED' as can_wa_called %}
+              {% if can_wa_called %}
+                <button type="button" onclick="openWhatsAppModal({eventKey:'TOKEN_CALLED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="px-2 py-1 rounded bg-[#075E54] text-white font-semibold text-[11px] cursor-pointer">WA Call</button>
               {% endif %}
               <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}">
                 {% csrf_token %}

@@ -1,0 +1,103 @@
+{% load ui_tags %}
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <h3 class="text-sm font-bold text-foreground">Edit Pending Billable Order</h3>
+    <p class="text-[11px] text-muted-foreground mt-0.5">{{ order.billing_unit.billing_title }} • {{ order.patient.full_name }} ({{ order.patient.uhid }})</p>
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% url 'billing:order_edit' order.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-4">
+    {% if form.non_field_errors %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-medium text-rose-600">{{ form.non_field_errors|join:", " }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      {% for field in form %}
+        <div class="{% if field.name in 'service_item,description' %}sm:col-span-2{% endif %}">
+          {% include "components/_form_field.html" with field=field %}
+        </div>
+      {% endfor %}
+    </div>
+
+    <div class="rounded-lg border border-border bg-muted/20 px-3.5 py-2.5 flex items-center justify-between text-xs">
+      <span class="text-muted-foreground font-semibold">Updated Estimated Amount:</span>
+      <span id="orderPreviewTotal" class="font-mono font-extrabold text-sm text-foreground">₹{{ order.estimated_total }}</span>
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">Save Order Changes</button>
+  </div>
+</form>
+
+<script type="application/json" id="orderServiceMetaJson">{{ service_meta_json|safe }}</script>
+<script data-modal-script>
+(function () {
+  const modalRoot = document.getElementById('globalFormModalDialog');
+  const root =
+    (modalRoot && modalRoot.querySelector('form[action*="pending-orders/"]')) ||
+    document;
+  const srvSel = root.querySelector('#id_service_item');
+  const descInp = root.querySelector('#id_description');
+  const qtyInp = root.querySelector('#id_quantity');
+  const priceInp = root.querySelector('#id_unit_price');
+  const taxInp = root.querySelector('#id_tax_percent');
+  const totalEl = root.querySelector('#orderPreviewTotal');
+  const metaEl = root.querySelector('#orderServiceMetaJson') || document.getElementById('orderServiceMetaJson');
+
+  let meta = {};
+  if (metaEl) {
+    try { meta = JSON.parse(metaEl.textContent || '{}'); } catch (e) {}
+  }
+
+  function recalcOrderPreview() {
+    if (!totalEl) return;
+    const q = Math.max(1, parseFloat((qtyInp && qtyInp.value) || '1') || 1);
+    const p = Math.max(0, parseFloat((priceInp && priceInp.value) || '0') || 0);
+    const t = Math.max(0, parseFloat((taxInp && taxInp.value) || '0') || 0);
+    const base = q * p;
+    const net = base + (base * t / 100);
+    totalEl.textContent = '₹' + net.toFixed(2);
+  }
+
+  if (srvSel) {
+    srvSel.addEventListener('searchable-select:quick-added', (e) => {
+      const rec = e.detail && e.detail.record;
+      if (rec && rec.id != null) {
+        meta[String(rec.id)] = {
+          name: rec.name || rec.label,
+          price: rec.price || '0',
+          tax: rec.tax || '0',
+        };
+      }
+    });
+    srvSel.addEventListener('change', () => {
+      const info = meta[String(srvSel.value || '')];
+      if (!info) return;
+      if (descInp && info.name) descInp.value = info.name;
+      if (priceInp && info.price != null) priceInp.value = info.price;
+      if (taxInp && info.tax != null) taxInp.value = info.tax;
+      recalcOrderPreview();
+    });
+  }
+
+  [qtyInp, priceInp, taxInp].forEach((inp) => {
+    if (inp) inp.addEventListener('input', recalcOrderPreview);
+  });
+  recalcOrderPreview();
+})();
+</script>

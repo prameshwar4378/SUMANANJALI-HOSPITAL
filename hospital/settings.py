@@ -1,5 +1,6 @@
 """Django settings for Unified Hospital Management System."""
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -19,6 +20,26 @@ DEFAULT_HOSPITAL_TAGLINE = os.environ.get("HOSPITAL_TAGLINE", "Dental â€¢ Eye â€
 DEFAULT_UHID_PREFIX = os.environ.get("UHID_PREFIX", "UH")
 
 DEBUG = os.environ.get("DEBUG", "True").lower() in ("true", "1", "yes")
+
+IS_TESTING = any(
+    arg in ("test", "pytest") or arg.endswith(("pytest", "pytest.exe"))
+    for arg in sys.argv
+) or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+# Block automated/sandbox test runs from ever hitting the live local WhatsApp Bridge.
+WHATSAPP_ALLOW_LIVE_BRIDGE = (
+    not IS_TESTING
+    and os.environ.get("WHATSAPP_ALLOW_LIVE_BRIDGE", "True").lower() in ("true", "1", "yes")
+)
+
+# Offload automatic WhatsApp bridge dispatches to a background worker thread so
+# clinical, billing, and OPD HTTP requests return immediately without waiting on WhatsApp Web.
+WHATSAPP_ASYNC_DISPATCH = (
+    not IS_TESTING
+    and os.environ.get("WHATSAPP_ASYNC_DISPATCH", "True").lower() in ("true", "1", "yes")
+)
+
+TEST_RUNNER = "hospital.test_runner.SafeHospitalTestRunner"
 
 ALLOWED_HOSTS = [
     h.strip()
@@ -50,6 +71,7 @@ INSTALLED_APPS = [
     "prescriptions",
     "billing",
     "reports",
+    "notifications",
 ]
 
 MIDDLEWARE = [
@@ -78,6 +100,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "core.context_processors.hospital_context",
+                "notifications.context_processors.whatsapp_settings",
             ],
         },
     },
@@ -89,6 +112,16 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        "OPTIONS": {
+            "timeout": 30,
+            "transaction_mode": "IMMEDIATE",
+            "init_command": (
+                "PRAGMA journal_mode=WAL; "
+                "PRAGMA synchronous=NORMAL; "
+                "PRAGMA temp_store=MEMORY; "
+                "PRAGMA busy_timeout=30000;"
+            ),
+        },
     }
 }
 

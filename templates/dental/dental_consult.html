@@ -12,6 +12,9 @@
     <button type="button" onclick="openModal('dentalConsultModal')" class="h-8 px-3.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer shadow-sm">1. Oral Exam & Diagnosis</button>
     <button type="button" onclick="openModal('dentalPlanModal')" class="h-8 px-3.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold cursor-pointer shadow-sm">2. + Treatment Plan</button>
     <button type="button" onclick="openModal('dentalMedRxModal')" class="h-8 px-3.5 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer">3. + Issue Dental Rx</button>
+    {% if can_open_visit_billing %}
+      <a href="{% url 'billing:invoice_create' %}?apt={{ apt.pk }}&patient={{ patient.pk }}&unit={{ apt.billing_unit_id }}&next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="xl" class="inline-flex items-center h-8 px-3.5 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 text-xs font-semibold">₹ Add / Edit Charges</a>
+    {% endif %}
     <details class="relative">
       <summary class="list-none inline-flex items-center h-8 px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer select-none">More Actions ▾</summary>
       <div class="absolute left-0 mt-1.5 z-30 w-48 bg-popover border border-border rounded-xl shadow-xl p-1.5 space-y-1 text-xs">
@@ -125,7 +128,7 @@
             <th class="py-1.5 px-3">Surface</th>
             <th class="py-1.5 px-3">Clinical Notes</th>
             <th class="py-1.5 px-3">Updated</th>
-            <th class="py-1.5 px-3 text-right">Edit</th>
+            <th class="py-1.5 px-3 text-right">Actions</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-border">
@@ -136,8 +139,13 @@
             <td class="py-1.5 px-3">{{ te.surface|default:"—" }}</td>
             <td class="py-1.5 px-3 text-muted-foreground">{{ te.notes|default:"—" }}</td>
             <td class="py-1.5 px-3 text-[11px] text-muted-foreground">{{ te.updated_at|date:"d M Y H:i" }}</td>
-            <td class="py-1.5 px-3 text-right">
-              <button type="button" data-edit-tooth="{{ te.tooth_number }}" class="text-primary font-semibold hover:underline cursor-pointer">Edit</button>
+            <td class="py-1.5 px-3 text-right whitespace-nowrap space-x-2">
+              <a href="{% url 'dental:tooth_edit' te.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="md" class="text-primary font-semibold hover:underline">Edit</a>
+              <form method="post" action="{% url 'dental:tooth_delete' te.pk %}" class="inline" data-confirm-title="Remove Tooth Condition" data-confirm-message="Remove Tooth #{{ te.tooth_number }} ({{ te.get_condition_display }}) from this consultation?" data-confirm-btn="Yes, Remove">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="text-rose-600 font-semibold hover:underline cursor-pointer">Delete</button>
+              </form>
             </td>
           </tr>
           {% endfor %}
@@ -190,7 +198,17 @@
           </div>
         </div>
         {% for sit in tp.sittings.all %}
-          <div class="pl-2 border-l-2 border-primary text-[11px]">Sitting #{{ sit.sitting_number }} ({{ sit.sitting_date|date:"d M" }}): {{ sit.stage_notes }}</div>
+          <div class="pl-2 border-l-2 border-primary text-[11px] flex flex-wrap items-center justify-between gap-2">
+            <span>Sitting #{{ sit.sitting_number }} ({{ sit.sitting_date|date:"d M" }}): {{ sit.stage_notes }}{% if not sit.is_completed %} <span class="text-amber-600">(Pending)</span>{% endif %}</span>
+            <span class="whitespace-nowrap space-x-2">
+              <a href="{% url 'dental:sitting_edit' sit.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="md" class="text-primary font-semibold hover:underline">Edit</a>
+              <form method="post" action="{% url 'dental:sitting_delete' sit.pk %}" class="inline" data-confirm-title="Delete Treatment Sitting" data-confirm-message="Delete Sitting #{{ sit.sitting_number }} from {{ tp.procedure_name }}? Completed progress will recalculate automatically." data-confirm-btn="Yes, Delete">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="text-rose-600 font-semibold hover:underline cursor-pointer">Delete</button>
+              </form>
+            </span>
+          </div>
         {% endfor %}
       </div>
       {% empty %}
@@ -200,13 +218,28 @@
   </div>
 </div>
 
+{% include "components/_visit_billing_panel.html" %}
+
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
   <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
-    <div class="flex justify-between items-center"><h3 class="font-bold">Medicine Prescriptions</h3><button type="button" onclick="openModal('dentalMedRxModal')" class="text-primary font-semibold hover:underline cursor-pointer">+ Issue Rx</button></div>
+    <div class="flex flex-wrap justify-between items-center gap-2">
+      <h3 class="font-bold">Medicine Prescriptions</h3>
+      <div class="flex items-center gap-2 text-[11px]">
+        {% if request.user|has_feature:'prescriptions.medicines' %}<a href="{% url 'prescriptions:medicine_list' %}?unit={{ apt.billing_unit.code }}" target="_blank" class="text-muted-foreground hover:text-primary underline">Medicines</a>{% endif %}
+        {% if request.user|has_feature:'prescriptions.medicine_groups' %}<a href="{% url 'prescriptions:medicine_group_list' %}?unit={{ apt.billing_unit.code }}" target="_blank" class="text-muted-foreground hover:text-primary underline">Groups</a>{% endif %}
+        <button type="button" onclick="openModal('dentalMedRxModal')" class="text-primary font-semibold hover:underline cursor-pointer text-xs">+ Issue Rx</button>
+      </div>
+    </div>
     {% for rx in med_rxs %}
-      <div class="p-2 rounded border border-border flex justify-between items-center">
-        <span><strong>{{ rx.rx_number }}</strong> ({{ rx.items.count }} items)</span>
-        <a href="{% url 'prescriptions:rx_print' rx.pk %}" target="_blank" class="text-primary font-semibold hover:underline">Print</a>
+      <div class="p-2 rounded border border-border flex flex-wrap justify-between items-center gap-2">
+        <span><strong>{{ rx.rx_number }}</strong> ({{ rx.items.count }} items) <span class="text-muted-foreground">• {{ rx.get_dispense_status_display }}</span></span>
+        <span class="whitespace-nowrap space-x-2">
+          {% if rx.dispense_status == 'PENDING' %}
+            <a href="{% url 'prescriptions:med_rx_edit' rx.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="text-primary font-semibold hover:underline">Edit</a>
+            <a href="{% url 'prescriptions:med_rx_delete' rx.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="text-rose-600 font-semibold hover:underline">Delete</a>
+          {% endif %}
+          <a href="{% url 'prescriptions:rx_print' rx.pk %}" target="_blank" class="text-primary font-semibold hover:underline">Print</a>
+        </span>
       </div>
     {% empty %}<p class="text-muted-foreground">No prescriptions yet.</p>{% endfor %}
   </div>
@@ -214,9 +247,14 @@
   <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
     <div class="flex justify-between items-center"><h3 class="font-bold">Dental Lab Orders</h3><button type="button" onclick="openModal('dentalLabModal')" class="text-primary font-semibold hover:underline cursor-pointer">+ Add Lab Order</button></div>
     {% for lo in lab_orders %}
-      <div class="p-2 rounded border border-border flex justify-between">
-        <span>{{ lo.prosthesis_type }} (#{{ lo.tooth_numbers }})</span>
-        <span class="font-semibold">{{ lo.get_status_display }}</span>
+      <div class="p-2 rounded border border-border flex flex-wrap justify-between items-center gap-2">
+        <span>{{ lo.prosthesis_type }} (#{{ lo.tooth_numbers }}) <span class="text-muted-foreground">• {{ lo.get_status_display }}</span></span>
+        <span class="whitespace-nowrap space-x-2">
+          <a href="{% url 'dental:lab_order_edit' lo.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="md" class="text-primary font-semibold hover:underline">Edit</a>
+          {% if lo.status != 'DELIVERED' %}
+            <a href="{% url 'dental:lab_order_delete' lo.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="text-rose-600 font-semibold hover:underline">Delete</a>
+          {% endif %}
+        </span>
       </div>
     {% empty %}<p class="text-muted-foreground">No lab orders.</p>{% endfor %}
   </div>
@@ -224,7 +262,17 @@
   <div class="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2">
     <div class="flex justify-between items-center"><h3 class="font-bold">X-Ray / OPG / CBCT Scans</h3><button type="button" onclick="openModal('dentalScanModal')" class="text-primary font-semibold hover:underline cursor-pointer">+ Upload</button></div>
     {% for att in attachments %}
-      <a href="{{ att.file.url }}" target="_blank" class="block text-primary hover:underline">{{ att.get_attachment_type_display }}: {{ att.title }}</a>
+      <div class="p-2 rounded border border-border flex flex-wrap justify-between items-center gap-2">
+        <a href="{{ att.file.url }}" target="_blank" class="text-primary font-semibold hover:underline truncate">{{ att.get_attachment_type_display }}: {{ att.title }}</a>
+        <span class="whitespace-nowrap space-x-2 shrink-0">
+          <a href="{% url 'dental:attachment_edit' att.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="text-primary font-semibold hover:underline">Edit</a>
+          <form method="post" action="{% url 'dental:attachment_delete' att.pk %}" class="inline" data-confirm-title="Delete Scan Attachment" data-confirm-message="Permanently delete '{{ att.title }}'?" data-confirm-btn="Yes, Delete Scan">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="text-rose-600 font-semibold hover:underline cursor-pointer">Delete</button>
+          </form>
+        </span>
+      </div>
     {% empty %}<p class="text-muted-foreground">No scans uploaded.</p>{% endfor %}
   </div>
 </div>
@@ -324,24 +372,50 @@
 
 <!-- 5. Dental Medicine Rx Modal -->
 <div id="dentalMedRxModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
-  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden">
+  <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-4xl overflow-hidden">
     <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
-      <h3 class="text-sm font-bold">Issue Dental Prescription (Shared with Medical)</h3>
+      <div>
+        <h3 class="text-sm font-bold">Issue Dental Prescription (Shared with Medical)</h3>
+        <p class="text-[11px] text-muted-foreground">Select a Dental medicine package above or pick/type medicines row by row below.</p>
+      </div>
       <button type="button" onclick="closeModal('dentalMedRxModal')" class="p-1 text-muted-foreground cursor-pointer">✕</button>
     </div>
     <form method="post">
       {% csrf_token %}<input type="hidden" name="action" value="add_med_rx">
-      <div class="p-5 max-h-[75vh] overflow-y-auto space-y-3">
+      <div class="p-5 max-h-[75vh] overflow-y-auto space-y-3 text-xs">
+        <div class="p-3 rounded-lg border border-border bg-muted/20 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="dentalMedGroupSelect" class="font-bold text-foreground">Quick Apply Dental Medicine Package / Group</label>
+            <div class="flex items-center gap-2 text-[11px]">
+              {% if request.user|has_feature:'prescriptions.medicines' %}
+                <a href="{% url 'prescriptions:medicine_list' %}?unit={{ apt.billing_unit.code }}" target="_blank" class="text-primary font-semibold hover:underline">Manage Medicines</a>
+              {% endif %}
+              {% if request.user|has_feature:'prescriptions.medicine_groups' %}
+                <a href="{% url 'prescriptions:medicine_group_list' %}?unit={{ apt.billing_unit.code }}" target="_blank" class="text-primary font-semibold hover:underline">Manage Groups</a>
+              {% endif %}
+            </div>
+          </div>
+          <select id="dentalMedGroupSelect" class="w-full h-9 text-xs font-medium">
+            <option value="">-- Optional: Select Dental Medicine Group to Auto-Add All Items --</option>
+            {% for g in rx_groups %}
+              <option value="{{ g.id }}">{{ g.title }} ({{ g.items|length }} med{{ g.items|length|pluralize }}{% if g.purpose %} • {{ g.purpose }}{% endif %})</option>
+            {% endfor %}
+          </select>
+          <div id="dentalGroupStatus" class="hidden text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"></div>
+        </div>
+
+        <div class="text-[11px] font-semibold text-muted-foreground">Medicines (Choose from dropdown or type any custom medicine name)</div>
         <div id="medRows" class="space-y-2">
-          <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
-            <input type="text" name="med_name" placeholder="Medicine (e.g. Amoxicillin)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
-            <input type="text" name="med_dosage" placeholder="500 mg" class="h-8 px-2 rounded border border-input bg-background text-xs" />
-            <input type="text" name="med_frequency" placeholder="1-0-1" class="h-8 px-2 rounded border border-input bg-background text-xs" />
-            <input type="text" name="med_duration" placeholder="5 Days" class="h-8 px-2 rounded border border-input bg-background text-xs" />
-            <input type="hidden" name="med_instructions" value="After food">
+          <div class="med-rx-row p-2 rounded-lg border border-border bg-muted/15 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+            <input type="text" name="med_name" placeholder="Search medicine or type custom..." class="sm:col-span-4 h-8 px-2 rounded border border-input bg-background text-xs" />
+            <input type="text" name="med_dosage" placeholder="Dosage (500 mg)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+            <input type="text" name="med_frequency" placeholder="Freq (1-0-1)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
+            <input type="text" name="med_duration" placeholder="5 Days" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+            <input type="text" name="med_instructions" placeholder="Instructions (e.g. After food)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+            <button type="button" data-remove-med-row class="sm:col-span-1 h-8 px-2 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 font-semibold cursor-pointer" title="Remove row">✕</button>
           </div>
         </div>
-        <button type="button" onclick="addMedRow()" class="text-xs font-semibold text-primary hover:underline cursor-pointer">+ Add Medicine Row</button>
+        <button type="button" id="addDentalMedRowBtn" class="text-xs font-semibold text-primary hover:underline cursor-pointer">+ Add Medicine Row</button>
         <div><label class="block text-xs font-semibold mb-1">Prescription Notes</label><input type="text" name="rx_notes" placeholder="Optional instructions..." class="w-full h-9 px-3 rounded-md border border-input bg-background text-xs" /></div>
       </div>
       <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
@@ -426,6 +500,9 @@
 {% endblock %}
 
 {% block extra_js %}
+<script type="application/json" id="dentalServicesData">{{ dental_services_json|safe }}</script>
+<script type="application/json" id="dentalRxMedicinesData">{{ rx_medicines_json|default:"[]"|safe }}</script>
+<script type="application/json" id="dentalRxGroupsData">{{ rx_groups_json|default:"[]"|safe }}</script>
 <script src="{% static 'js/tooth-chart.js' %}"></script>
 <script>
 function openSittingModal(planId, title, nextNum) {
@@ -434,17 +511,77 @@ function openSittingModal(planId, title, nextNum) {
   document.getElementById('sittingNumInput').value = nextNum;
   openModal('dentalSittingModal');
 }
-function addMedRow() {
-  const row = document.createElement('div');
-  row.className = 'grid grid-cols-1 sm:grid-cols-5 gap-2';
-  row.innerHTML = `
-    <input type="text" name="med_name" placeholder="Medicine..." class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
-    <input type="text" name="med_dosage" placeholder="Dosage" class="h-8 px-2 rounded border border-input bg-background text-xs" />
-    <input type="text" name="med_frequency" placeholder="1-0-1" class="h-8 px-2 rounded border border-input bg-background text-xs" />
-    <input type="text" name="med_duration" placeholder="5 Days" class="h-8 px-2 rounded border border-input bg-background text-xs" />
-    <input type="hidden" name="med_instructions" value="After food">
-  `;
-  document.getElementById('medRows').appendChild(row);
-}
+document.addEventListener('DOMContentLoaded', () => {
+  const dentalRxModal = document.getElementById('dentalMedRxModal');
+  if (dentalRxModal && window.MedicineCombo) {
+    let rxMeds = [], rxGroups = [];
+    try { rxMeds = JSON.parse((document.getElementById('dentalRxMedicinesData') || {}).textContent || '[]'); } catch (e) {}
+    try { rxGroups = JSON.parse((document.getElementById('dentalRxGroupsData') || {}).textContent || '[]'); } catch (e) {}
+    const escAttr = (v) => String(v || '').replace(/"/g, '&quot;');
+    const canQuickAddMed = {% if request.user|has_feature:'prescriptions.medicines' %}true{% else %}false{% endif %};
+    const quickAddUrl = canQuickAddMed ? "{% url 'prescriptions:medicine_create' %}?inline=1&unit={{ apt.billing_unit_id }}" : '';
+    window.MedicineCombo.bindRxModal(dentalRxModal, {
+      catalog: rxMeds,
+      groups: rxGroups,
+      rowsContainerSelector: '#medRows',
+      rowSelector: '.med-rx-row',
+      addRowBtnSelector: '#addDentalMedRowBtn',
+      groupSelectSelector: '#dentalMedGroupSelect',
+      groupStatusSelector: '#dentalGroupStatus',
+      notesSelector: 'input[name="rx_notes"]',
+      minRows: 1,
+      quickAddUrl: quickAddUrl,
+      buildRow(data) {
+        const row = document.createElement('div');
+        row.className = 'med-rx-row p-2 rounded-lg border border-border bg-muted/15 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center';
+        row.innerHTML = `
+          <input type="text" name="med_name" value="${escAttr(data.medicine_name || '')}" placeholder="Search medicine or type custom..." class="sm:col-span-4 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <input type="text" name="med_dosage" value="${escAttr(data.dosage || '')}" placeholder="Dosage (500 mg)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <input type="text" name="med_frequency" value="${escAttr(data.frequency || '1-0-1')}" placeholder="Freq (1-0-1)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
+          <input type="text" name="med_duration" value="${escAttr(data.duration || '5 Days')}" placeholder="5 Days" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <input type="text" name="med_instructions" value="${escAttr(data.instructions || '')}" placeholder="Instructions (e.g. After food)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <button type="button" data-remove-med-row class="sm:col-span-1 h-8 px-2 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 font-semibold cursor-pointer" title="Remove row">✕</button>
+        `;
+        return row;
+      },
+    });
+  }
+
+  const planModal = document.getElementById('dentalPlanModal');
+  if (!planModal) return;
+  let srvMap = {};
+  const srvDataEl = document.getElementById('dentalServicesData');
+  if (srvDataEl) {
+    try { srvMap = JSON.parse(srvDataEl.textContent || '{}'); } catch (e) {}
+  }
+  const srvSel = planModal.querySelector('select[name="service_item"]');
+  const procInput = planModal.querySelector('input[name="procedure_name"]');
+  const costInput = planModal.querySelector('input[name="estimated_cost"]');
+  if (srvSel) {
+    srvSel.addEventListener('change', () => {
+      const info = srvMap[String(srvSel.value || '')];
+      if (!info) return;
+      if (procInput && (!procInput.value.trim() || procInput.dataset.autoFilled === '1')) {
+        procInput.value = info.name || '';
+        procInput.dataset.autoFilled = '1';
+      }
+      if (costInput && info.price != null) {
+        costInput.value = info.price;
+      }
+    });
+    if (procInput) {
+      procInput.addEventListener('input', () => { delete procInput.dataset.autoFilled; });
+    }
+    srvSel.addEventListener('searchable-select:quick-added', (e) => {
+      const rec = e.detail && e.detail.record;
+      if (!rec) return;
+      if (rec.id != null) {
+        srvMap[String(rec.id)] = { name: rec.name || '', price: rec.price || '0.00' };
+      }
+      if (procInput && !procInput.value.trim() && rec.name) procInput.value = rec.name;
+      if (costInput && rec.price) costInput.value = rec.price;
+    });
+  }
+});
 </script>
 {% endblock %}

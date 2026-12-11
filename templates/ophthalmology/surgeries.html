@@ -38,15 +38,23 @@
           <td class="py-3 px-4">{{ sr.surgery_date|default:sr.scheduled_date|date:"d M Y"|default:"—" }}</td>
           <td class="py-3 px-4">Fitness: {{ sr.pre_op_fitness_cleared|yesno:"Yes,No" }} • Consent: {{ sr.consent_signed|yesno:"Yes,No" }}</td>
           <td class="py-3 px-4"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ sr.status|status_badge_classes }}">{{ sr.get_status_display }}</span></td>
-          <td class="py-3 px-4 text-right">
+          <td class="py-3 px-4 text-right whitespace-nowrap space-x-2">
             {% if request.user|has_feature:'eye.surgery' or request.user|has_feature:'eye.exam' %}
             <form method="post" action="{% url 'ophthalmology:surgery_update' sr.pk %}" class="inline-flex items-center gap-1.5">
               {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
               <select name="status" data-no-search class="h-7 px-2 rounded border border-input bg-background text-xs">
                 {% for val, lbl in status_choices %}<option value="{{ val }}" {% if sr.status == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
               </select>
               <button type="submit" class="h-7 px-2.5 rounded bg-primary text-primary-foreground font-semibold text-[11px] cursor-pointer">Save</button>
             </form>
+            {% if request.user|has_feature:'billing.create_invoice' or request.user|has_feature:'billing.orders' or request.user.is_consulting_doctor %}
+              <a href="{% url 'billing:invoice_create' %}?surgery={{ sr.pk }}&next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="xl" class="px-2 py-1 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] hover:bg-emerald-600/25">+ Operation Bill</a>
+            {% endif %}
+            <a href="{% url 'ophthalmology:surgery_edit' sr.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="lg" class="font-semibold text-primary hover:underline">Edit</a>
+            {% if sr.status == 'PLANNED' or sr.status == 'CANCELLED' %}
+              <a href="{% url 'ophthalmology:surgery_delete' sr.pk %}?next={{ request.get_full_path|urlencode }}" data-modal-form data-modal-size="sm" class="font-semibold text-rose-600 hover:underline">Delete</a>
+            {% endif %}
             {% endif %}
           </td>
         </tr>

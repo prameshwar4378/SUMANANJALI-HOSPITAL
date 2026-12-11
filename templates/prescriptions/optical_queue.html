@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui_tags %}
+{% load ui_tags whatsapp_tags %}
 {% block title %}Opticals Rx Queue — {{ hospital_name }}{% endblock %}
 {% block page_title %}Opticals — Shared Eye Glass & Contact Lens Prescriptions{% endblock %}
 
@@ -27,6 +27,10 @@
       </div>
       <div class="flex items-center gap-2">
         <span class="inline-flex px-2.5 py-0.5 rounded-full font-semibold border {{ orx.order_status|status_badge_classes }}">{{ orx.get_order_status_display }}</span>
+        {% wa_can_manual 'OPTICAL_RX' as can_wa_opt %}
+        {% if can_wa_opt %}
+          <button type="button" onclick="openWhatsAppModal({eventKey:'OPTICAL_RX', entityType:'OPTICAL_RX', entityId:'{{ orx.pk }}'})" class="px-2.5 py-1 rounded bg-[#075E54] text-white font-semibold cursor-pointer">WhatsApp Update</button>
+        {% endif %}
         <a href="{% url 'prescriptions:optical_rx_print' orx.pk %}" target="_blank" class="px-2.5 py-1 rounded border border-input hover:bg-muted font-semibold">Print Rx</a>
       </div>
     </div>

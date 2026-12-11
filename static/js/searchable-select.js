@@ -256,6 +256,7 @@
       this.menuEl = null;
       this.searchEl = null;
       this.optionsContainer = null;
+      this.quickAddEl = null;
       this.query = '';
       this.focusedOptionIndex = -1;
 
@@ -338,6 +339,10 @@
     renderOptionsList() {
       if (!this.optionsContainer) return;
       this.optionsContainer.innerHTML = '';
+      if (this.quickAddEl && this.quickAddEl.parentNode) {
+        this.quickAddEl.parentNode.removeChild(this.quickAddEl);
+      }
+      this.quickAddEl = null;
 
       const filtered = this.allOptions.filter((opt) => {
         if (!this.query) return true;
@@ -349,11 +354,18 @@
       });
       this.visibleOptions = filtered;
 
+      const hasQuickAdd = Boolean((this.select.dataset.quickAddUrl || '').trim());
+
       if (filtered.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'searchable-select-empty';
-        empty.innerHTML = `No options matching "<strong>${this.escapeHtml(this.searchEl.value)}</strong>"`;
+        empty.innerHTML = this.query
+          ? `No options matching "<strong>${this.escapeHtml(this.searchEl.value)}</strong>"`
+          : 'No records found';
         this.optionsContainer.appendChild(empty);
+        if (hasQuickAdd) {
+          this.renderQuickAddAction((this.searchEl?.value || '').trim());
+        }
         return;
       }
 
@@ -399,7 +411,122 @@
         this.optionsContainer.appendChild(optEl);
       });
 
+      if (hasQuickAdd) {
+        this.renderQuickAddAction((this.searchEl?.value || '').trim());
+      }
+
       this.scrollFocusedOptionIntoView();
+    }
+
+    renderQuickAddAction(rawQuery) {
+      const quickAddUrl = (this.select.dataset.quickAddUrl || '').trim();
+      const targetParent = this.menuEl || this.optionsContainer;
+      if (!quickAddUrl || !targetParent) return;
+
+      const label = (this.select.dataset.quickAddLabel || 'Add New Record').trim();
+      const size = (this.select.dataset.quickAddSize || 'xl').trim();
+      const unitSelector = (this.select.dataset.quickAddUnitSelector || '').trim();
+
+      const wrap = document.createElement('div');
+      wrap.className = 'searchable-select-quick-add';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'searchable-select-quick-add-btn';
+      btn.innerHTML =
+        `<span class="searchable-select-quick-add-plus" aria-hidden="true">` +
+        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">` +
+        `<line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>` +
+        `</svg></span>` +
+        `<span>${this.escapeHtml(label)}</span>`;
+
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.openQuickAddModal(quickAddUrl, { rawQuery, size, unitSelector });
+      });
+
+      wrap.appendChild(btn);
+      this.quickAddEl = wrap;
+      targetParent.appendChild(wrap);
+    }
+
+    openQuickAddModal(baseUrl, opts = {}) {
+      const typedName = ((this.searchEl && this.searchEl.value) || opts.rawQuery || '').trim();
+      let targetUrl = baseUrl;
+      try {
+        const url = new URL(baseUrl, window.location.origin);
+        url.searchParams.set('inline', '1');
+        if (typedName) {
+          url.searchParams.set('name', typedName);
+        }
+        if (opts.unitSelector) {
+          const scope = this.select.closest('form') || document;
+          const unitEl = scope.querySelector(opts.unitSelector) || document.querySelector(opts.unitSelector);
+          if (unitEl && unitEl.value) {
+            url.searchParams.set('unit', String(unitEl.value));
+          }
+        }
+        targetUrl = url.pathname + url.search;
+      } catch (err) {
+        console.warn('Quick-add URL parse failed:', err);
+      }
+
+      this.close();
+
+      if (!window.FormModal || typeof window.FormModal.openNested !== 'function') {
+        window.location.href = targetUrl;
+        return;
+      }
+
+      window.FormModal.openNested(targetUrl, {
+        size: opts.size || 'xl',
+        onSuccess: (payload) => {
+          if (!payload) return;
+          const record =
+            payload.record ||
+            payload.doctor ||
+            payload.patient ||
+            payload.service ||
+            payload.unit ||
+            payload.role ||
+            payload.item ||
+            (payload.id != null ? payload : null);
+          const evt = new CustomEvent('searchable-select:quick-added', {
+            bubbles: true,
+            cancelable: true,
+            detail: { payload, record, select: this.select },
+          });
+          const shouldDefaultSelect = this.select.dispatchEvent(evt);
+
+          if (shouldDefaultSelect && record && record.id != null) {
+            const val = String(record.id);
+            const lbl = String(record.option_label || record.label || record.name || val);
+            let existing = Array.from(this.select.options).find((o) => String(o.value) === val);
+            if (!existing) {
+              existing = document.createElement('option');
+              existing.value = val;
+              existing.textContent = lbl;
+              this.select.appendChild(existing);
+            } else if (lbl) {
+              existing.textContent = lbl;
+            }
+            this.select.value = val;
+            SearchableSelect.refresh(this.select);
+            this.select.dispatchEvent(new Event('input', { bubbles: true }));
+            this.select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+
+          if (this.triggerEl && typeof this.triggerEl.focus === 'function') {
+            this.triggerEl.focus();
+          }
+        },
+      });
     }
 
     positionMenu() {
@@ -415,7 +542,8 @@
       if (left < 10) left = 10;
       this.menuEl.style.left = `${left}px`;
 
-      const estimatedHeight = Math.min(260, this.allOptions.length * 34 + 60);
+      const hasQuickAdd = Boolean((this.select.dataset.quickAddUrl || '').trim());
+      const estimatedHeight = Math.min(310, this.allOptions.length * 34 + (hasQuickAdd ? 115 : 60));
       const spaceBelow = vh - rect.bottom;
       const spaceAbove = rect.top;
 
@@ -581,7 +709,7 @@
       return;
     }
 
-    function applyUnitDoctors(preserveExisting) {
+    function applyUnitDoctors(preserveExisting, preferredDocId) {
       const unitId = String(unitSel.value || '');
       const docs = unitDoctorsMap[unitId] || [];
       const currentVal = String(docSel.value || '');
@@ -601,8 +729,12 @@
         docSel.appendChild(opt);
       });
 
+      const preferredStr = preferredDocId != null ? String(preferredDocId) : '';
+      const hasPreferred = preferredStr && docs.some((d) => String(d.id) === preferredStr);
       const hasMatch = preserveExisting && docs.some((d) => String(d.id) === currentVal);
-      if (hasMatch) {
+      if (hasPreferred) {
+        docSel.value = preferredStr;
+      } else if (hasMatch) {
         docSel.value = currentVal;
       } else if (docs.length >= 1) {
         docSel.value = String(docs[0].id);
@@ -614,8 +746,147 @@
       docSel.dispatchEvent(new Event('change'));
     }
 
+    docSel.addEventListener('searchable-select:quick-added', (e) => {
+      const detail = e.detail || {};
+      const payload = detail.payload || {};
+      const newDoc = payload.doctor || detail.record;
+      if (!newDoc || newDoc.id == null) return;
+
+      const docEntry = {
+        id: newDoc.id,
+        name: newDoc.name || newDoc.label || String(newDoc.id),
+        label: newDoc.label || newDoc.name || String(newDoc.id),
+      };
+
+      const targetUnitIds =
+        Array.isArray(newDoc.unit_ids) && newDoc.unit_ids.length
+          ? newDoc.unit_ids.map((uid) => String(uid))
+          : unitSel.value
+            ? [String(unitSel.value)]
+            : [];
+
+      targetUnitIds.forEach((uid) => {
+        if (!Array.isArray(unitDoctorsMap[uid])) unitDoctorsMap[uid] = [];
+        const existingIdx = unitDoctorsMap[uid].findIndex((d) => String(d.id) === String(docEntry.id));
+        if (existingIdx >= 0) {
+          unitDoctorsMap[uid][existingIdx] = docEntry;
+        } else {
+          unitDoctorsMap[uid].push(docEntry);
+        }
+      });
+
+      const currentUnitId = String(unitSel.value || '');
+      if (targetUnitIds.length && (!currentUnitId || !targetUnitIds.includes(currentUnitId))) {
+        const matchedUnitOpt = Array.from(unitSel.options).find((o) => targetUnitIds.includes(String(o.value)));
+        if (matchedUnitOpt) {
+          unitSel.value = matchedUnitOpt.value;
+          if (window.SearchableSelect) window.SearchableSelect.refresh(unitSel);
+        }
+      }
+
+      e.preventDefault();
+      applyUnitDoctors(false, String(docEntry.id));
+    });
+
     unitSel.addEventListener('change', () => applyUnitDoctors(false));
     applyUnitDoctors(true);
+  };
+
+  window.bindOpdFeeAutoFill = function (root) {
+    const scope = root || document;
+    const dataEl = scope.querySelector('#opdFeeDefaultsData') || document.querySelector('#opdFeeDefaultsData');
+    const unitSel = scope.querySelector('#id_billing_unit');
+    const docSel = scope.querySelector('#id_doctor');
+    const feeInp = scope.querySelector('#id_consult_fee');
+    const descInp = scope.querySelector('#id_consult_description');
+    const pushCb = scope.querySelector('input[name="push_consult_fee"]');
+    const instantCb = scope.querySelector('input[name="create_consult_invoice"]');
+    const fieldsWrap = scope.querySelector('#opdFeeFieldsWrap');
+    if (!feeInp) return;
+
+    let defaultsData = { doctor_fees: {}, unit_consult_services: {} };
+    if (dataEl) {
+      try {
+        defaultsData = JSON.parse(dataEl.textContent || '{}') || defaultsData;
+      } catch (e) {}
+    }
+
+    feeInp.addEventListener('input', () => {
+      feeInp.dataset.userEdited = '1';
+    });
+    if (descInp) {
+      descInp.addEventListener('input', () => {
+        descInp.dataset.userEdited = '1';
+      });
+    }
+
+    function refreshFeeDefaults() {
+      const unitId = unitSel ? String(unitSel.value || '') : '';
+      const docId = docSel ? String(docSel.value || '') : '';
+      const docFees = defaultsData.doctor_fees || {};
+      const unitSrvs = defaultsData.unit_consult_services || {};
+      const unitSrv = unitSrvs[unitId] || null;
+      const docFeeNum = parseFloat(docFees[docId] || '0') || 0;
+      const srvFeeNum = unitSrv ? parseFloat(unitSrv.price || '0') || 0 : 0;
+      const chosenFee = docFeeNum > 0 ? docFeeNum : srvFeeNum;
+
+      if (feeInp.dataset.userEdited !== '1') {
+        feeInp.value = chosenFee.toFixed(2);
+      }
+      if (descInp && descInp.dataset.userEdited !== '1') {
+        const docOpt = docSel && docSel.options[docSel.selectedIndex];
+        const unitOpt = unitSel && unitSel.options[unitSel.selectedIndex];
+        const rawDoc = docOpt && docOpt.value ? docOpt.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim() : '';
+        const unitName = unitOpt && unitOpt.value ? unitOpt.textContent.trim() : '';
+        if (unitSrv && unitSrv.name) {
+          descInp.value = rawDoc ? `${unitSrv.name} (${rawDoc})` : unitSrv.name;
+        } else if (unitName) {
+          descInp.value = rawDoc ? `${unitName} OPD Consultation (${rawDoc})` : `${unitName} OPD Consultation`;
+        } else {
+          descInp.value = 'OPD Consultation Fee';
+        }
+      }
+    }
+
+    function syncVisibility() {
+      if (!fieldsWrap) return;
+      const active =
+        (pushCb ? pushCb.checked : true) || (instantCb ? instantCb.checked : false);
+      fieldsWrap.classList.toggle('opacity-50', !active);
+      fieldsWrap.querySelectorAll('input').forEach((inp) => {
+        inp.disabled = !active;
+      });
+    }
+
+    if (unitSel) unitSel.addEventListener('change', refreshFeeDefaults);
+    if (docSel) {
+      docSel.addEventListener(
+        'searchable-select:quick-added',
+        (e) => {
+          const d = e.detail || {};
+          const newDoc = (d.payload && d.payload.doctor) || d.record;
+          if (newDoc && newDoc.id != null && newDoc.consultation_fee != null) {
+            if (!defaultsData.doctor_fees) defaultsData.doctor_fees = {};
+            defaultsData.doctor_fees[String(newDoc.id)] = String(newDoc.consultation_fee);
+          }
+        },
+        true
+      );
+      docSel.addEventListener('change', refreshFeeDefaults);
+    }
+    if (pushCb) {
+      pushCb.addEventListener('change', () => {
+        if (!pushCb.checked && instantCb) instantCb.checked = false;
+        syncVisibility();
+      });
+    }
+    if (instantCb && pushCb) {
+      instantCb.addEventListener('change', () => {
+        if (instantCb.checked) pushCb.checked = true;
+        syncVisibility();
+      });
+    }
+    syncVisibility();
   };
   // Prevent clicking a <label> from activating the hidden native <select> popup;
   // only clicking the custom dropdown box itself opens the searchable options.

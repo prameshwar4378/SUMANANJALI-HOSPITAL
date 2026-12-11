@@ -1,0 +1,43 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <div>
+    <h3 class="text-sm font-bold text-foreground">{{ modal_title }}</h3>
+    {% if modal_subtitle %}
+      <p class="text-[11px] text-muted-foreground mt-0.5">{{ modal_subtitle }}</p>
+    {% endif %}
+  </div>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close (Esc)">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted" title="Close">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{{ form_action|default:request.get_full_path }}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <div data-modal-scroll class="p-5 max-h-[75vh] overflow-y-auto space-y-3 text-xs">
+    {% if form.non_field_errors %}
+      <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-medium text-rose-600">
+        {{ form.non_field_errors|join:", " }}
+      </div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 {% if grid_cols == 2 %}sm:grid-cols-2{% endif %} gap-3">
+      {% for field in form %}
+        <div class="{% if grid_cols == 2 and field.name in full_width_fields %}sm:col-span-2{% endif %}">
+          {% include "components/_form_field.html" with field=field %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">Cancel</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">Cancel</a>
+    {% endif %}
+    <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-sm">{{ submit_label|default:"Save Changes" }}</button>
+  </div>
+</form>

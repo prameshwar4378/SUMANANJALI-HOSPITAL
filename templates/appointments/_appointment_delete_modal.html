@@ -1,0 +1,60 @@
+<div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-card">
+  <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
+    {% if can_delete %}
+      <span class="w-6 h-6 rounded-md bg-rose-500/15 text-rose-600 inline-flex items-center justify-center text-xs font-extrabold">!</span>
+      <span>Confirm Remove Appointment</span>
+    {% else %}
+      <span class="w-6 h-6 rounded-md bg-amber-500/15 text-amber-600 inline-flex items-center justify-center text-xs font-extrabold">!</span>
+      <span>Cannot Remove Appointment</span>
+    {% endif %}
+  </h3>
+  {% if is_modal_popup %}
+    <button type="button" onclick="FormModal.close()" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted cursor-pointer" title="Close (Esc)">✕</button>
+  {% else %}
+    <a href="{{ cancel_url }}" class="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted">✕</a>
+  {% endif %}
+</div>
+
+<form method="post" action="{% url 'appointments:appointment_delete' apt.pk %}" {% if is_modal_popup %}data-ajax-modal-form{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <div data-modal-scroll class="p-5 space-y-4 text-xs">
+    <div class="rounded-lg border border-border bg-muted/20 p-3.5 space-y-1">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-mono font-bold text-foreground">{{ apt.appointment_no }}</span>
+        <span class="px-2 py-0.5 rounded bg-[#28375C]/10 text-[#28375C] dark:text-blue-300 font-semibold text-[11px]">{{ apt.billing_unit.name }}</span>
+      </div>
+      <div class="text-sm font-bold text-foreground">{{ apt.patient.full_name }} ({{ apt.patient.uhid }})</div>
+      <div class="text-[11px] text-muted-foreground">{{ apt.appointment_date|date:"d M Y" }} • {{ apt.doctor.display_name }} • Status: {{ apt.get_status_display }}</div>
+    </div>
+
+    {% if can_delete %}
+      <div class="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3.5 space-y-1 text-rose-700 dark:text-rose-300">
+        <div class="font-bold">Warning: Permanent Deletion</div>
+        <p>This Booked/Cancelled appointment has zero consultations, orders, invoices, or referrals linked to it. Removing it will permanently delete this entry.</p>
+      </div>
+    {% else %}
+      <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-1.5 text-amber-800 dark:text-amber-300">
+        <div class="font-bold">Deletion Blocked — Active / Linked Records</div>
+        <ul class="list-disc pl-4 font-semibold space-y-0.5">
+          {% for ref in linked_refs %}
+            <li>{{ ref }}</li>
+          {% endfor %}
+        </ul>
+        <p class="pt-1 text-muted-foreground">Use <strong>Cancel</strong> or <strong>No-Show</strong> on the appointment row instead to preserve clinical and audit history.</p>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+    {% if is_modal_popup %}
+      <button type="button" onclick="FormModal.close()" class="h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium cursor-pointer">{% if can_delete %}Cancel{% else %}Close{% endif %}</button>
+    {% else %}
+      <a href="{{ cancel_url }}" class="inline-flex items-center h-9 px-4 rounded-md border border-input bg-background hover:bg-muted text-xs font-medium">{% if can_delete %}Cancel{% else %}Back{% endif %}</a>
+    {% endif %}
+    {% if can_delete %}
+      <button type="submit" class="h-9 px-5 rounded-md bg-rose-600 text-white hover:bg-rose-700 text-xs font-semibold cursor-pointer shadow-sm">Yes, Delete Appointment</button>
+    {% endif %}
+  </div>
+</form>

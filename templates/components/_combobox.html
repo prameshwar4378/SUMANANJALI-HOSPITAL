@@ -1,4 +1,4 @@
-<div class="relative" data-combobox data-endpoint="{{ endpoint }}">
+<div class="relative" data-combobox data-endpoint="{{ endpoint }}"{% if quick_add_url %} data-quick-add-url="{{ quick_add_url }}" data-quick-add-label="{{ quick_add_label|default:'Add New Record' }}" data-quick-add-size="{{ quick_add_size|default:'md' }}"{% endif %}>
   <input type="hidden" name="{{ field_name }}" value="{{ initial_value|default:'' }}" data-combobox-value {% if required %}required{% endif %}>
   <div class="relative flex items-center">
     <svg class="w-3.5 h-3.5 absolute left-3 text-muted-foreground pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
