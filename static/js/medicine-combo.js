@@ -48,6 +48,9 @@
     const el = row.querySelector(selectors);
     if (!el) return;
     if (el.tagName === 'SELECT') {
+      if (!forceOverwrite && el.dataset.userEdited === '1') {
+        return;
+      }
       const targetOpt = Array.from(el.options).find(
         (o) =>
           o.value.toLowerCase() === strVal.toLowerCase() ||
@@ -55,6 +58,7 @@
       );
       if (targetOpt) {
         el.value = targetOpt.value;
+        if (forceOverwrite) delete el.dataset.userEdited;
       }
       return;
     }
@@ -137,6 +141,13 @@
           .forEach((el) => {
             el.addEventListener('input', () => {
               delete el.dataset.autoFilled;
+            });
+          });
+        row
+          .querySelectorAll('select[name="med_side"], select[name="med_site"]')
+          .forEach((sel) => {
+            sel.addEventListener('change', () => {
+              sel.dataset.userEdited = '1';
             });
           });
       }

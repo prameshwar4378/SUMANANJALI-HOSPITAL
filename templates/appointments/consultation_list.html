@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% load ui_tags %}
+{% block title %}Consultation List — {{ hospital_name }}{% endblock %}
+{% block page_title %}All Consultation Patients &amp; Clinical Care List{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <p class="text-xs text-muted-foreground">View all patients currently in consultation (today and earlier open visits) as well as completed visits — without needing to open each patient's 360° profile.</p>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{% url 'appointments:token_queue' %}" class="inline-flex items-center rounded-md text-xs font-medium border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 h-9 px-3.5">Waiting Token Queue</a>
+    {% if request.user|has_feature:'appointments.view' or request.user|has_feature:'appointments.book' %}
+      <a href="{% url 'appointments:appointment_list' %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">Appointments &amp; Queue</a>
+    {% endif %}
+    {% if request.user|has_feature:'appointments.book' %}
+      <a href="{% url 'appointments:quick_walkin' %}?next={{ request.path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 h-9 px-4 shadow-sm">+ Quick Token</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Stage Filter KPI Cards -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+  <a href="?{% query_transform stage='IN_CONSULT' page=1 %}" class="bg-card border {% if stage == 'IN_CONSULT' %}border-indigo-500 ring-1 ring-indigo-500{% else %}border-border{% endif %} rounded-xl p-3.5 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-600">In Consultation (All Dates)</div>
+    <div class="text-2xl font-extrabold text-indigo-600 mt-0.5">{{ counts.in_consult }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">Active Consult / Procedure / Billing Pending</div>
+  </a>
+
+  <a href="?{% query_transform stage='WAITING' page=1 %}" class="bg-card border {% if stage == 'WAITING' %}border-amber-500 ring-1 ring-amber-500{% else %}border-border{% endif %} rounded-xl p-3.5 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-amber-600">Waiting / Called / Optometry</div>
+    <div class="text-2xl font-extrabold text-amber-600 mt-0.5">{{ counts.waiting }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">Queued &amp; Ready for Doctor</div>
+  </a>
+
+  <a href="?{% query_transform stage='COMPLETED' page=1 %}" class="bg-card border {% if stage == 'COMPLETED' %}border-emerald-500 ring-1 ring-emerald-500{% else %}border-border{% endif %} rounded-xl p-3.5 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Completed Consultations</div>
+    <div class="text-2xl font-extrabold text-emerald-600 mt-0.5">{{ counts.completed }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">Finished Clinical Visits</div>
+  </a>
+
+  <a href="?{% query_transform stage='ALL' page=1 %}" class="bg-card border {% if stage == 'ALL' %}border-primary ring-1 ring-primary{% else %}border-border{% endif %} rounded-xl p-3.5 shadow-sm hover:bg-muted/40 transition-colors">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">All Clinical Visits</div>
+    <div class="text-2xl font-extrabold mt-0.5">{{ counts.all }}</div>
+    <div class="text-[11px] text-muted-foreground mt-0.5">Open + Completed Across All Patients</div>
+  </a>
+</div>
+
+<!-- Filters Toolbar -->
+<form method="get" class="bg-card p-3.5 sm:p-4 rounded-xl border border-border shadow-sm space-y-3">
+  <input type="hidden" name="stage" value="{{ stage }}">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+    <div class="sm:col-span-2">
+      <input type="text" name="q" value="{{ q }}" placeholder="Search Token, UHID, Patient, Phone, Complaint, Diagnosis..." class="w-full h-9 px-3 text-xs rounded-md border border-input bg-background shadow-sm" />
+    </div>
+    <div>
+      <select name="unit" class="w-full h-9 text-xs font-medium">
+        <option value="ALL">All Departments</option>
+        {% for u in clinical_units %}
+          <option value="{{ u.code }}" {% if unit_filter == u.code %}selected{% endif %}>{{ u.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <select name="doctor" class="w-full h-9 text-xs font-medium">
+        <option value="ALL">All Doctors</option>
+        {% for doc in doctors %}
+          <option value="{{ doc.pk }}" {% if doctor_filter == doc.pk|stringformat:"s" %}selected{% endif %}>{{ doc.display_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <input type="date" name="date" value="{{ date_filter }}" class="w-full h-9 px-2.5 text-xs rounded-md border border-input bg-background" title="Optional: filter specific visit date (leave empty for all dates)" />
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-xs">
+    <span class="text-[11px] text-muted-foreground">
+      Showing: <strong>{% if stage == 'IN_CONSULT' %}In Consultation (All Dates){% elif stage == 'WAITING' %}Waiting / Called{% elif stage == 'COMPLETED' %}Completed Consultations{% else %}All Clinical Visits{% endif %}</strong>
+      {% if date_filter %} • Date: <strong>{{ date_filter }}</strong>{% else %} • <strong>All Dates Included</strong>{% endif %}
+    </span>
+    <div class="flex items-center gap-2">
+      <a href="{% url 'appointments:consultation_list' %}?stage={{ stage }}" class="inline-flex items-center rounded-md text-xs font-medium h-8 px-2.5 text-rose-600 hover:bg-rose-500/10">Reset</a>
+      <button type="submit" class="inline-flex items-center justify-center rounded-md text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-3.5 cursor-pointer shadow-sm">Apply Filter</button>
+    </div>
+  </div>
+</form>
+
+<!-- Consultations Table -->
+<div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="py-3 px-4 sm:px-5 bg-muted/20 border-b border-border flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      <span class="text-sm font-semibold">Consultation Directory</span>
+      <span class="inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground bg-background">{{ page_obj.paginator.count }} records</span>
+    </div>
+    <form method="get" class="flex items-center gap-1.5 text-xs">
+      {% for k, v in request.GET.items %}{% if k != 'page_size' and k != 'page' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+      <label class="text-xs text-muted-foreground font-medium">Page Size:</label>
+      <select name="page_size" onchange="this.form.submit()" class="h-8 bg-background border border-input rounded-md px-2 text-xs font-medium">
+        <option value="10" {% if page_size == 10 %}selected{% endif %}>10</option>
+        <option value="25" {% if page_size == 25 %}selected{% endif %}>25</option>
+        <option value="50" {% if page_size == 50 %}selected{% endif %}>50</option>
+      </select>
+    </form>
+  </div>
+
+  <div class="relative w-full overflow-x-auto">
+    <table class="w-full text-xs text-left border-collapse">
+      <thead class="bg-[#28375C] text-white">
+        <tr>
+          <th class="py-3 px-3 font-semibold">Date &amp; Token</th>
+          <th class="py-3 px-3 font-semibold">Patient &amp; Alerts</th>
+          <th class="py-3 px-3 font-semibold">Department &amp; Doctor</th>
+          <th class="py-3 px-3 font-semibold">Complaint / Diagnosis / Care Applied</th>
+          <th class="py-3 px-3 font-semibold">Status</th>
+          <th class="py-3 px-3 font-semibold text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {% for apt in page_obj %}
+        <tr class="hover:bg-muted/40 transition-colors {% if apt.status == 'IN_CONSULT' %}bg-indigo-500/[0.03]{% endif %}">
+          <td class="py-3 px-3 whitespace-nowrap align-top">
+            <div class="font-bold text-foreground">{{ apt.appointment_date|date:"d M Y" }}</div>
+            <div class="flex flex-wrap items-center gap-1 mt-1">
+              <span class="px-1.5 py-0.5 rounded bg-muted font-mono font-bold text-[11px] text-foreground">{{ apt.token_number|default:"No Token" }}</span>
+              <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="font-mono text-[10px] font-semibold text-primary hover:underline">{{ apt.appointment_no }}</a>
+            </div>
+            {% if apt.is_prev_day_open %}
+              <span class="inline-flex mt-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-semibold">Open from Previous Day</span>
+            {% endif %}
+          </td>
+
+          <td class="py-3 px-3 align-top">
+            {% if request.user|has_feature:'patients.view' %}
+              <a href="{% url 'patients:patient_detail' apt.patient.pk %}" class="font-bold text-primary hover:underline">{{ apt.patient.full_name }}</a>
+            {% else %}
+              <span class="font-bold text-foreground">{{ apt.patient.full_name }}</span>
+            {% endif %}
+            <div class="text-[11px] text-muted-foreground font-mono mt-0.5">{{ apt.patient.uhid }} • {{ apt.patient.phone }}</div>
+            <div class="flex flex-wrap gap-1 mt-1">
+              {% for al in apt.patient.active_allergies %}
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-600 text-white">{{ al.allergen_name }}</span>
+              {% endfor %}
+              {% for f in apt.patient.medical_profile.safety_flags %}
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-800 dark:text-amber-300">{{ f }}</span>
+              {% endfor %}
+            </div>
+          </td>
+
+          <td class="py-3 px-3 align-top whitespace-nowrap">
+            <span class="inline-flex px-2 py-0.5 rounded bg-muted font-semibold text-[11px]">{{ apt.billing_unit.name }}</span>
+            <div class="text-[11px] text-muted-foreground mt-1">{{ apt.doctor.display_name|default:"—" }}</div>
+          </td>
+
+          <td class="py-3 px-3 align-top max-w-sm space-y-0.5">
+            {% if apt.clinical_complaint %}
+              <div><strong class="text-muted-foreground">Complaint:</strong> {{ apt.clinical_complaint }}</div>
+            {% endif %}
+            {% if apt.clinical_diagnosis %}
+              <div><strong class="text-muted-foreground">Diagnosis:</strong> <span class="font-medium text-foreground">{{ apt.clinical_diagnosis }}</span></div>
+            {% endif %}
+            {% if apt.clinical_treatment %}
+              <div class="text-emerald-700 dark:text-emerald-300"><strong>Applied Care:</strong> {{ apt.clinical_treatment }}</div>
+            {% endif %}
+            {% if not apt.clinical_complaint and not apt.clinical_diagnosis and not apt.clinical_treatment %}
+              <span class="text-muted-foreground">{{ apt.get_appointment_type_display }} • No clinical notes entered yet</span>
+            {% endif %}
+          </td>
+
+          <td class="py-3 px-3 align-top whitespace-nowrap">
+            <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ apt.status|status_badge_classes }}">{{ apt.get_status_display }}</span>
+          </td>
+
+          <td class="py-3 px-3 align-top text-right whitespace-nowrap space-x-1.5">
+            {% if apt.optometry_url %}
+              <a href="{{ apt.optometry_url }}" class="inline-flex items-center px-2.5 py-1 rounded border border-indigo-500/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/10 font-semibold text-[11px]">Optometry</a>
+            {% endif %}
+            {% if apt.emr_url %}
+              <a href="{{ apt.emr_url }}" class="inline-flex items-center px-2.5 py-1 rounded bg-primary text-primary-foreground hover:bg-primary/90 font-semibold text-[11px]">{{ apt.emr_label }} →</a>
+            {% endif %}
+            <a href="{% url 'appointments:appointment_detail' apt.pk %}" data-modal-form data-modal-size="lg" class="inline-flex items-center px-2 py-1 rounded border border-input bg-background hover:bg-muted font-semibold text-[11px]">Detail</a>
+            {% if request.user|has_feature:'patients.view' %}
+              <a href="{% url 'patients:patient_detail' apt.patient.pk %}" class="inline-flex items-center px-2 py-1 rounded border border-input bg-background hover:bg-muted font-semibold text-[11px]">360°</a>
+            {% endif %}
+            {% if apt.status != 'COMPLETED' %}
+              <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}" class="inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="COMPLETE">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="inline-flex items-center px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] cursor-pointer">Done ✓</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="6" class="py-10 text-center text-muted-foreground">
+            {% if stage != 'ALL' %}
+              No patients found in this consultation stage.
+              <a href="?stage=ALL" class="ml-1.5 font-semibold text-primary hover:underline">View All Clinical Visits ({{ counts.all }}) →</a>
+            {% else %}
+              No clinical consultations found matching the current filters.
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+</div>
+{% endblock %}

@@ -97,8 +97,8 @@ def staff_list_view(request):
             | Q(phone__icontains=q)
             | Q(registration_number__icontains=q)
         )
-    if role_id and role_id != "ALL":
-        qs = qs.filter(custom_role_id=role_id)
+    if role_id and role_id != "ALL" and role_id.isdigit():
+        qs = qs.filter(custom_role_id=int(role_id))
     if unit_code and unit_code != "ALL":
         qs = qs.filter(assigned_units__code=unit_code)
     if status == "ACTIVE":
@@ -249,9 +249,9 @@ def _get_manageable_staff(request, pk):
         User.objects.select_related("custom_role").prefetch_related("assigned_units"),
         pk=pk,
     )
-    if not request.user.is_full_developer:
-        if staff.is_full_developer:
-            raise PermissionDenied("Only Developer accounts can manage Developer accounts.")
+    if not request.user.is_full_admin:
+        if staff.is_full_admin:
+            raise PermissionDenied("Only Master Admin accounts can manage Master Admin accounts.")
         allowed_units = request.user.accessible_billing_units()
         if staff.assigned_units.exists() and not staff.assigned_units.filter(pk__in=allowed_units).exists():
             if staff.pk != request.user.pk:
@@ -281,8 +281,8 @@ def _staff_delete_blockers(request, staff):
     blockers = []
     if staff.pk == request.user.pk:
         blockers.append("Cannot delete your own currently logged-in account.")
-    if staff.is_full_developer:
-        blockers.append("Developer / Master Admin accounts cannot be deleted directly.")
+    if staff.is_full_admin:
+        blockers.append("Master Admin accounts cannot be deleted directly.")
     blockers.extend(_staff_linked_refs(staff))
     return blockers
 
@@ -317,8 +317,8 @@ def staff_detail_view(request, pk):
 @feature_required("admin.staff")
 def staff_edit_view(request, pk):
     staff = get_object_or_404(User, pk=pk)
-    if not request.user.is_full_developer and staff.is_full_developer:
-        messages.error(request, "Only Developer accounts can edit another Developer account.")
+    if not request.user.is_full_admin and staff.is_full_admin:
+        messages.error(request, "Only Master Admin accounts can edit another Master Admin account.")
         return modal_or_redirect(request, reverse("accounts:staff_list"))
     if not request.user.is_full_developer:
         allowed_units = request.user.accessible_billing_units()
@@ -379,7 +379,7 @@ def staff_toggle_view(request, pk):
         and staff.is_active
         and User.objects.filter(is_active=True).filter(Q(is_developer=True) | Q(is_superuser=True)).count() <= 1
     ):
-        messages.error(request, "Cannot deactivate the last active Developer account.")
+        messages.error(request, "Cannot deactivate the last active Master Admin account.")
         return modal_or_redirect(request, next_url)
 
     staff.is_active = not staff.is_active

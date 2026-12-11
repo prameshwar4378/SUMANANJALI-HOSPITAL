@@ -12,7 +12,7 @@
       <div><dt class="text-muted-foreground">Title / Role</dt><dd><span class="inline-flex px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">{{ request.user.get_role_display }}</span></dd></div>
       <div><dt class="text-muted-foreground">Qualification</dt><dd>{{ request.user.qualification|default:"—" }}</dd></div>
       <div><dt class="text-muted-foreground">Reg No.</dt><dd>{{ request.user.registration_number|default:"—" }}</dd></div>
-      <div><dt class="text-muted-foreground">Unit Scope</dt><dd>{% if request.user.is_full_developer %}All Units (Developer){% else %}{% for u in request.user.accessible_billing_units %}{{ u.name }}{% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}{% endif %}</dd></div>
+      <div><dt class="text-muted-foreground">Unit Scope</dt><dd>{% if request.user.is_full_admin %}All Units (Admin){% else %}{% for u in request.user.accessible_billing_units %}{{ u.name }}{% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}{% endif %}</dd></div>
     </dl>
 
     <div class="border-t border-border pt-3 space-y-2">

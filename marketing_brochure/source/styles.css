@@ -1,0 +1,1364 @@
+/* Ultoxy Technology — Hospital Management System Marketing Brochure
+ * Editable Print-Ready A4 Portrait Stylesheet
+ * Palette: Deep Navy (#071226 / #0F2347 / #28375C), Royal Blue (#1D4ED8), Cyan (#06B6D4), Teal (#0D9488)
+ */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700;800&display=swap');
+
+:root {
+  --navy-deep: #071226;
+  --navy-mid: #0F2347;
+  --navy-brand: #28375C;
+  --royal: #1D4ED8;
+  --royal-bright: #2563EB;
+  --cyan: #06B6D4;
+  --cyan-light: #22D3EE;
+  --teal: #0D9488;
+  --teal-light: #14B8A6;
+  --ink: #0F172A;
+  --ink-secondary: #334155;
+  --ink-muted: #64748B;
+  --bg-ice: #F4F8FD;
+  --bg-soft: #EDF4FC;
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-blue: rgba(29, 78, 216, 0.14);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+html, body {
+  background: #E2E8F0;
+  color: var(--ink);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+
+.brochure-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding: 24px 0;
+}
+
+.a4-page {
+  width: 210mm;
+  height: 296.6mm;
+  position: relative;
+  overflow: hidden;
+  background: #FFFFFF;
+  box-shadow: 0 24px 60px rgba(7, 18, 38, 0.22);
+  page-break-after: always;
+  break-after: page;
+}
+
+.a4-page:last-child {
+  page-break-after: auto;
+  break-after: auto;
+}
+
+@media print {
+  html, body {
+    background: #FFFFFF;
+  }
+  .brochure-root {
+    gap: 0;
+    padding: 0;
+  }
+  .a4-page {
+    box-shadow: none;
+    margin: 0;
+  }
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ==========================================================================
+   PAGE 1 — COVER / HERO
+   ========================================================================== */
+.page-cover {
+  background: linear-gradient(155deg, #071226 0%, #0D2045 36%, #13397A 68%, #0E5A7A 100%);
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.cover-glow-top {
+  position: absolute;
+  top: -70mm;
+  right: -45mm;
+  width: 170mm;
+  height: 170mm;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.25) 0%, rgba(29, 78, 216, 0.14) 42%, transparent 72%);
+  pointer-events: none;
+}
+
+.cover-glow-mid {
+  position: absolute;
+  top: 72mm;
+  left: -40mm;
+  width: 145mm;
+  height: 145mm;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.24) 0%, rgba(6, 182, 212, 0.08) 45%, transparent 72%);
+  pointer-events: none;
+}
+
+.cover-medical-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+/* Bottom curved studio light horizon */
+.cover-stage-surface {
+  position: absolute;
+  left: -12mm;
+  right: -12mm;
+  bottom: 0;
+  height: 67mm;
+  background: linear-gradient(180deg, #EDF4FC 0%, #FFFFFF 48%, #F4F8FD 100%);
+  border-top-left-radius: 55% 21mm;
+  border-top-right-radius: 55% 21mm;
+  box-shadow: 0 -10px 40px rgba(7, 18, 38, 0.3);
+  z-index: 1;
+}
+
+.cover-topbar {
+  position: relative;
+  z-index: 4;
+  padding: 13mm 16mm 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.brand-logo-tile {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  padding: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 20px rgba(7, 18, 38, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+}
+
+.brand-logo-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.brand-name-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-name-main {
+  font-family: 'Poppins', sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #FFFFFF;
+  line-height: 1.15;
+}
+
+.brand-name-sub {
+  font-size: 9.2px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(186, 230, 253, 0.88);
+  margin-top: 2px;
+}
+
+.cover-edition-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #E0F2FE;
+}
+
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22D3EE;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.28);
+}
+
+.cover-hero-copy {
+  position: relative;
+  z-index: 4;
+  padding: 10mm 16mm 0;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hero-product-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5.5px 16px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(6, 182, 212, 0.22), rgba(20, 184, 166, 0.22));
+  border: 1px solid rgba(34, 211, 238, 0.48);
+  font-family: 'Poppins', sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #A5F3FC;
+  margin-bottom: 14px;
+}
+
+.hero-headline {
+  font-family: 'Poppins', sans-serif;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #FFFFFF;
+  max-width: 175mm;
+}
+
+.hero-headline .accent-gradient {
+  background: linear-gradient(90deg, #67E8F9 0%, #2DD4BF 55%, #A5F3FC 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.hero-subheadline {
+  margin-top: 12px;
+  font-size: 13.8px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: rgba(226, 238, 252, 0.92);
+  max-width: 145mm;
+}
+
+.hero-cta-row {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.hero-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10.5px 24px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #06B6D4 0%, #14B8A6 100%);
+  color: #06152B;
+  font-family: 'Poppins', sans-serif;
+  font-size: 11.8px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 10px 28px rgba(6, 182, 212, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.hero-proof-chips {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5.5px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 9.8px;
+  font-weight: 500;
+  color: #E2E8F0;
+}
+
+/* Realistic Laptop + Floating Tablet Mockup Stage */
+.cover-mockup-stage {
+  position: relative;
+  z-index: 4;
+  padding: 4mm 12mm 0;
+  height: 130mm;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+}
+
+.laptop-assembly {
+  position: relative;
+  width: 147mm;
+  margin-left: 4mm;
+  margin-bottom: 18mm;
+  filter: drop-shadow(0 22px 34px rgba(7, 18, 38, 0.34));
+}
+
+.laptop-lid {
+  background: linear-gradient(145deg, #1E293B 0%, #0B1324 100%);
+  border-radius: 13px 13px 4px 4px;
+  padding: 7px 7px 9px;
+  border: 1.5px solid rgba(148, 163, 184, 0.36);
+  position: relative;
+}
+
+.laptop-camera {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: #334155;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  margin: 0 auto 4.5px;
+}
+
+.laptop-screen {
+  width: 100%;
+  aspect-ratio: 1360 / 820;
+  background: #FFFFFF;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.25);
+}
+
+.laptop-screen img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.laptop-base {
+  height: 9px;
+  margin: 0 -9px;
+  background: linear-gradient(180deg, #E2E8F0 0%, #CBD5E1 48%, #64748B 100%);
+  border-radius: 2px 2px 11px 11px;
+  position: relative;
+  border-top: 1px solid #FFFFFF;
+}
+
+.laptop-notch {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 23mm;
+  height: 4px;
+  background: #94A3B8;
+  border-radius: 0 0 4px 4px;
+}
+
+/* Floating Tablet Mockup on Right */
+.tablet-floating {
+  position: absolute;
+  right: 11mm;
+  bottom: 12mm;
+  width: 68mm;
+  z-index: 6;
+  background: linear-gradient(145deg, #1E293B, #091120);
+  border-radius: 11px;
+  padding: 6px;
+  border: 1.5px solid rgba(148, 163, 184, 0.42);
+  box-shadow: 0 18px 36px rgba(7, 18, 38, 0.34), 0 4px 14px rgba(6, 182, 212, 0.2);
+}
+
+.tablet-screen {
+  width: 100%;
+  aspect-ratio: 1024 / 740;
+  background: #FFFFFF;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.tablet-screen img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* Floating Micro Callout Pill positioned cleanly below laptop on left */
+.cover-callout-card {
+  position: absolute;
+  left: 14mm;
+  bottom: 4mm;
+  z-index: 6;
+  background: #FFFFFF;
+  border: 1px solid rgba(29, 78, 216, 0.16);
+  border-radius: 11px;
+  padding: 7.5px 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-shadow: 0 10px 24px rgba(7, 18, 38, 0.1);
+}
+
+.callout-icon-circle {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #1D4ED8 0%, #0D9488 100%);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.callout-text-title {
+  font-family: 'Poppins', sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.callout-text-sub {
+  font-size: 8.2px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  margin-top: 1px;
+}
+
+.cover-bottom-bar {
+  position: relative;
+  z-index: 5;
+  padding: 0 16mm 7mm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink-muted);
+  font-size: 8.8px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.cover-bottom-bar strong {
+  color: var(--navy-brand);
+}
+
+/* ==========================================================================
+   SHARED INNER PAGE HEADER & FOOTER (Pages 2, 3, 4)
+   ========================================================================== */
+.page-light {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F7FAFE 100%);
+  display: flex;
+  flex-direction: column;
+  padding: 12mm 15mm 9mm;
+}
+
+.inner-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  margin-bottom: 13px;
+  flex-shrink: 0;
+}
+
+.inner-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inner-mini-logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.inner-brand-title {
+  font-family: 'Poppins', sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--navy-brand);
+  letter-spacing: 0.03em;
+}
+
+.inner-section-tag {
+  font-family: 'Poppins', sans-serif;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--royal);
+  background: rgba(29, 78, 216, 0.08);
+  padding: 3.5px 10px;
+  border-radius: 999px;
+}
+
+.inner-footer {
+  margin-top: auto;
+  padding-top: 9px;
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 8.2px;
+  color: var(--ink-muted);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.inner-footer .page-num {
+  font-family: 'Poppins', sans-serif;
+  font-weight: 700;
+  color: var(--navy-brand);
+}
+
+.section-heading-block {
+  margin-bottom: 14px;
+}
+
+.eyebrow {
+  display: inline-block;
+  font-family: 'Poppins', sans-serif;
+  font-size: 8.8px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--teal);
+  margin-bottom: 3px;
+}
+
+.section-title {
+  font-family: 'Poppins', sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--navy-mid);
+}
+
+.section-lead {
+  font-size: 10.6px;
+  line-height: 1.48;
+  color: var(--ink-muted);
+  margin-top: 4px;
+}
+
+/* ==========================================================================
+   PAGE 2 — KEY SOFTWARE FEATURES + REAL UI SHOWCASE
+   ========================================================================== */
+.features-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 11px 13px;
+  margin-bottom: 16px;
+}
+
+.feature-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border-blue);
+  border-radius: 12px;
+  padding: 13px 13px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  box-shadow: 0 4px 14px rgba(15, 35, 71, 0.045);
+  position: relative;
+  overflow: hidden;
+}
+
+.feature-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--royal-bright), var(--cyan));
+}
+
+.feature-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(29, 78, 216, 0.1) 0%, rgba(6, 182, 212, 0.14) 100%);
+  border: 1px solid rgba(29, 78, 216, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--royal);
+  flex-shrink: 0;
+}
+
+.feature-icon-box.teal {
+  background: linear-gradient(135deg, rgba(13, 148, 136, 0.11) 0%, rgba(6, 182, 212, 0.15) 100%);
+  border-color: rgba(13, 148, 136, 0.18);
+  color: var(--teal);
+}
+
+.feature-content {
+  min-width: 0;
+}
+
+.feature-title {
+  font-family: 'Poppins', sans-serif;
+  font-size: 11.2px;
+  font-weight: 700;
+  color: var(--navy-mid);
+  line-height: 1.25;
+  margin-bottom: 2.5px;
+}
+
+.feature-desc {
+  font-size: 8.9px;
+  line-height: 1.35;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Dual Software Showcase Strip on Page 2 */
+.showcase-panel {
+  background: linear-gradient(140deg, #0B1B3B 0%, #133168 55%, #0E5573 100%);
+  border-radius: 16px;
+  padding: 14px 15px 15px;
+  color: #FFFFFF;
+  box-shadow: 0 14px 30px rgba(11, 27, 59, 0.17);
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.showcase-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.showcase-title {
+  font-family: 'Poppins', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.showcase-tag {
+  font-size: 8.3px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #A5F3FC;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  padding: 3.5px 10px;
+  border-radius: 999px;
+}
+
+.showcase-frames {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.browser-frame {
+  background: #FFFFFF;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 10px 22px rgba(7, 18, 38, 0.35);
+}
+
+.browser-chrome {
+  background: #F1F5F9;
+  padding: 4.5px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+.chrome-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.chrome-dots span {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: #CBD5E1;
+}
+
+.chrome-dots span:nth-child(1) { background: #F87171; }
+.chrome-dots span:nth-child(2) { background: #FBBF24; }
+.chrome-dots span:nth-child(3) { background: #34D399; }
+
+.chrome-label {
+  font-size: 7.8px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.browser-screen {
+  width: 100%;
+  aspect-ratio: 1360 / 840;
+  background: #FFFFFF;
+}
+
+.browser-screen.ratio-queue {
+  aspect-ratio: 1360 / 820;
+}
+
+.browser-screen img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* Workflow Strip inside Showcase Panel */
+.showcase-workflow-strip {
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.workflow-step {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workflow-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #22D3EE, #14B8A6);
+  color: #06152B;
+  font-family: 'Poppins', sans-serif;
+  font-size: 9.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.workflow-text-title {
+  font-family: 'Poppins', sans-serif;
+  font-size: 9.2px;
+  font-weight: 700;
+  color: #FFFFFF;
+  line-height: 1.2;
+}
+
+.workflow-text-sub {
+  font-size: 8px;
+  color: rgba(226, 238, 252, 0.8);
+  margin-top: 1.5px;
+}
+
+/* ==========================================================================
+   PAGE 3 — WHY CHOOSE OUR SYSTEM + EXECUTIVE INTELLIGENCE SPOTLIGHT
+   ========================================================================== */
+.why-split {
+  display: grid;
+  grid-template-columns: 1.03fr 0.97fr;
+  gap: 15px;
+  align-items: stretch;
+  margin-bottom: 16px;
+}
+
+.benefits-list {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 9.5px;
+}
+
+.benefit-row {
+  background: #FFFFFF;
+  border: 1px solid var(--border-blue);
+  border-radius: 12px;
+  padding: 10.5px 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10.5px;
+  box-shadow: 0 3px 12px rgba(15, 35, 71, 0.04);
+}
+
+.benefit-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #28375C 0%, #1D4ED8 60%, #0D9488 100%);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(29, 78, 216, 0.22);
+}
+
+.benefit-title {
+  font-family: 'Poppins', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--navy-mid);
+  line-height: 1.25;
+}
+
+.benefit-sub {
+  font-size: 9.1px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
+
+/* Right Layered Real UI Stack on Page 3 — zero clipping */
+.layered-stack {
+  background: linear-gradient(145deg, #E8F1FD 0%, #E6F7F7 100%);
+  border-radius: 15px;
+  border: 1px solid rgba(29, 78, 216, 0.14);
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.stack-card {
+  background: #FFFFFF;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  overflow: hidden;
+  box-shadow: 0 8px 20px rgba(15, 35, 71, 0.12);
+}
+
+.stack-card-top {
+  width: 96%;
+  align-self: flex-start;
+}
+
+.stack-card-bottom {
+  width: 96%;
+  align-self: flex-end;
+}
+
+.stack-caption-bar {
+  background: #28375C;
+  color: #FFFFFF;
+  font-family: 'Poppins', sans-serif;
+  font-size: 8.2px;
+  font-weight: 600;
+  padding: 4px 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.stack-caption-bar span.tag {
+  color: #67E8F9;
+  font-size: 7.5px;
+}
+
+/* Dark Analytics Spotlight Card on Page 3 */
+.analytics-spotlight {
+  background: linear-gradient(135deg, #071226 0%, #0F2752 52%, #0C4E69 100%);
+  border-radius: 16px;
+  padding: 17px 18px;
+  color: #FFFFFF;
+  display: grid;
+  grid-template-columns: 0.78fr 1.22fr;
+  gap: 15px;
+  align-items: center;
+  box-shadow: 0 16px 34px rgba(7, 18, 38, 0.18);
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  margin-bottom: 10px;
+}
+
+.analytics-spotlight::after {
+  content: '';
+  position: absolute;
+  right: -30px;
+  top: -30px;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.24), transparent 70%);
+  pointer-events: none;
+}
+
+.analytics-eyebrow {
+  font-family: 'Poppins', sans-serif;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #67E8F9;
+  margin-bottom: 5px;
+}
+
+.analytics-title {
+  font-family: 'Poppins', sans-serif;
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.24;
+  color: #FFFFFF;
+  margin-bottom: 10px;
+}
+
+.analytics-points {
+  display: flex;
+  flex-direction: column;
+  gap: 7.5px;
+}
+
+.analytics-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 7.5px;
+  font-size: 9.2px;
+  line-height: 1.4;
+  color: #E2E8F0;
+}
+
+.analytics-check {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  background: rgba(20, 184, 166, 0.25);
+  border: 1px solid rgba(45, 212, 191, 0.5);
+  color: #5EEAD4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+  font-size: 8.5px;
+  font-weight: 700;
+}
+
+.analytics-screen-wrap {
+  position: relative;
+  z-index: 2;
+  background: #FFFFFF;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 14px 30px rgba(4, 11, 24, 0.45);
+}
+
+/* ==========================================================================
+   PAGE 4 — DESIGNED FOR YOUR HOSPITAL, CTA & COMPANY CONTACT
+   ========================================================================== */
+.audience-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px 15px;
+  margin-bottom: 22px;
+}
+
+.audience-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border-blue);
+  border-radius: 14px;
+  padding: 18px 17px 17px;
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  box-shadow: 0 5px 18px rgba(15, 35, 71, 0.05);
+  position: relative;
+  overflow: hidden;
+}
+
+.audience-card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3.5px;
+  background: linear-gradient(90deg, var(--navy-brand), var(--royal), var(--cyan));
+}
+
+.audience-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #EEF5FF 0%, #E6F8F8 100%);
+  border: 1px solid rgba(29, 78, 216, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--navy-brand);
+  flex-shrink: 0;
+}
+
+.audience-name {
+  font-family: 'Poppins', sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--navy-mid);
+  line-height: 1.25;
+}
+
+.audience-desc {
+  font-size: 9.6px;
+  line-height: 1.48;
+  color: var(--ink-secondary);
+  margin-top: 4px;
+}
+
+/* Strong Closing Call-To-Action Panel */
+.cta-panel {
+  background: linear-gradient(135deg, #071226 0%, #102B5C 48%, #0E587A 82%, #0D9488 100%);
+  border-radius: 18px;
+  padding: 32px 26px;
+  color: #FFFFFF;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 18px 38px rgba(7, 18, 38, 0.22);
+  margin-bottom: 22px;
+}
+
+.cta-bg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cta-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.cta-kicker {
+  font-family: 'Poppins', sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: #67E8F9;
+  margin-bottom: 7px;
+}
+
+.cta-headline {
+  font-family: 'Poppins', sans-serif;
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+}
+
+.cta-subheadline {
+  font-family: 'Poppins', sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  color: #BAE6FD;
+  margin-top: 6px;
+}
+
+.cta-actions {
+  margin-top: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.cta-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 26px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: #0B1B3B;
+  font-family: 'Poppins', sans-serif;
+  font-size: 11.8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 10px 26px rgba(4, 11, 24, 0.3);
+}
+
+.cta-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  color: #FFFFFF;
+  font-family: 'Poppins', sans-serif;
+  font-size: 10.8px;
+  font-weight: 600;
+}
+
+.cta-micro-note {
+  margin-top: 12px;
+  font-size: 9px;
+  color: rgba(226, 238, 252, 0.88);
+  letter-spacing: 0.02em;
+}
+
+/* Company Contact Details Card (Section 6) */
+.contact-card {
+  background: #FFFFFF;
+  border: 1px solid rgba(29, 78, 216, 0.16);
+  border-radius: 16px;
+  padding: 23px 22px;
+  display: grid;
+  grid-template-columns: 0.92fr 1.22fr 0.68fr;
+  gap: 16px;
+  align-items: center;
+  box-shadow: 0 10px 28px rgba(15, 35, 71, 0.065);
+  margin-bottom: 18px;
+}
+
+.contact-brand-col {
+  padding-right: 12px;
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.contact-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.contact-logo-box {
+  width: 46px;
+  height: 46px;
+  border-radius: 11px;
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  padding: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(15, 35, 71, 0.08);
+  flex-shrink: 0;
+}
+
+.contact-logo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.contact-company-name {
+  font-family: 'Poppins', sans-serif;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--navy-mid);
+  line-height: 1.15;
+}
+
+.contact-company-sub {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--teal);
+  margin-top: 2px;
+}
+
+.contact-blurb {
+  font-size: 9px;
+  line-height: 1.48;
+  color: var(--ink-muted);
+}
+
+.contact-details-col {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.contact-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.contact-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(29, 78, 216, 0.1), rgba(6, 182, 212, 0.16));
+  color: var(--royal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.contact-meta-label {
+  font-size: 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.contact-meta-value {
+  font-family: 'Poppins', sans-serif;
+  font-size: 10.8px;
+  font-weight: 600;
+  color: var(--navy-mid);
+  word-break: break-all;
+}
+
+.contact-qr-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-left: 10px;
+  border-left: 1px solid rgba(15, 23, 42, 0.08);
+  text-align: center;
+}
+
+.qr-frame {
+  width: 28mm;
+  height: 28mm;
+  padding: 4px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1.5px solid rgba(29, 78, 216, 0.22);
+  box-shadow: 0 4px 12px rgba(15, 35, 71, 0.06);
+}
+
+.qr-frame img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.qr-caption {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'Poppins', sans-serif;
+  font-size: 8.2px;
+  font-weight: 700;
+  color: var(--navy-brand);
+}
+
+/* Clean Onboarding / Deployment Strip on Page 4 */
+.deployment-strip {
+  background: linear-gradient(90deg, #EEF5FD 0%, #EAF8F7 100%);
+  border: 1px solid rgba(29, 78, 216, 0.12);
+  border-radius: 12px;
+  padding: 12px 15px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.deploy-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.deploy-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: var(--teal);
+  border: 1px solid rgba(13, 148, 136, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.deploy-title {
+  font-family: 'Poppins', sans-serif;
+  font-size: 9.4px;
+  font-weight: 700;
+  color: var(--navy-mid);
+  line-height: 1.2;
+}
+
+.deploy-sub {
+  font-size: 8.1px;
+  color: var(--ink-muted);
+  margin-top: 1px;
+}

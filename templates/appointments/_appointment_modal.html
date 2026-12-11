@@ -60,7 +60,7 @@
                   <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ field.errors|join:", " }}</p>
                 {% endif %}
               </div>
-            {% elif field.name in 'consult_fee,consult_description' %}
+            {% elif field.name in 'consult_service,consult_fee,consult_description' %}
             {% else %}
               <div class="{% if field.name == 'chief_reason' or field.name == 'allow_override' %}sm:col-span-2{% endif %}">
                 {% include "components/_form_field.html" with field=field %}
@@ -86,9 +86,10 @@
             </label>
             {% endif %}
           </div>
-          <div id="opdFeeFieldsWrap" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-border/60">
-            <div>{% include "components/_form_field.html" with field=form.consult_fee %}</div>
-            <div class="sm:col-span-2">{% include "components/_form_field.html" with field=form.consult_description %}</div>
+          <div id="opdFeeFieldsWrap" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2 border-t border-border/60">
+            <div class="sm:col-span-5">{% include "components/_form_field.html" with field=form.consult_service %}</div>
+            <div class="sm:col-span-3">{% include "components/_form_field.html" with field=form.consult_fee %}</div>
+            <div class="sm:col-span-4">{% include "components/_form_field.html" with field=form.consult_description %}</div>
           </div>
         </div>
       </div>

@@ -184,7 +184,7 @@
 
 <!-- PERSISTENT MANUAL-CLOSE-ONLY POPUP MODALS -->
 <!-- 1. Eye Exam Modal -->
-<div id="eyeExamModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+<div id="eyeExamModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if error_modal == 'eyeExamModal' or exam_form.errors %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
   <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden">
     <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
       <h3 class="text-sm font-bold">Slit-Lamp, Fundus & Clinical Diagnosis</h3>
@@ -193,6 +193,9 @@
     <form method="post">
       {% csrf_token %}<input type="hidden" name="action" value="save_exam">
       <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {% if exam_form.non_field_errors %}
+          <div class="sm:col-span-2 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600">{{ exam_form.non_field_errors|join:", " }}</div>
+        {% endif %}
         {% for field in exam_form %}
           <div class="{% if field.name in 'chief_complaint,ocular_history,diagnosis,advice_plan' %}sm:col-span-2{% endif %}">{% include "components/_form_field.html" with field=field %}</div>
         {% endfor %}
@@ -271,7 +274,7 @@
 </div>
 
 <!-- 4. Diagnostic Report Modal -->
-<div id="eyeDiagModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+<div id="eyeDiagModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if error_modal == 'eyeDiagModal' or diag_form.errors %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
   <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
     <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
       <h3 class="text-sm font-bold">Biometry / OCT / Visual Field Report</h3>
@@ -279,7 +282,12 @@
     </div>
     <form method="post" enctype="multipart/form-data">
       {% csrf_token %}<input type="hidden" name="action" value="add_diagnostic">
-      <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">{% for field in diag_form %}<div class="{% if field.name in 'summary,file,push_to_billing' %}sm:col-span-2{% endif %}">{% include "components/_form_field.html" with field=field %}</div>{% endfor %}</div>
+      <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {% if diag_form.non_field_errors %}
+          <div class="sm:col-span-2 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600">{{ diag_form.non_field_errors|join:", " }}</div>
+        {% endif %}
+        {% for field in diag_form %}<div class="{% if field.name in 'summary,file,push_to_billing' %}sm:col-span-2{% endif %}">{% include "components/_form_field.html" with field=field %}</div>{% endfor %}
+      </div>
       <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
         <button type="button" onclick="closeModal('eyeDiagModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
         <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Save Diagnostic</button>
@@ -289,7 +297,7 @@
 </div>
 
 <!-- 5. Eye Surgery / OT Modal -->
-<div id="eyeSurgeryModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+<div id="eyeSurgeryModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if error_modal == 'eyeSurgeryModal' or surgery_form.errors %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
   <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden">
     <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
       <h3 class="text-sm font-bold">Eye Surgery / Minor OT & IOL Record</h3>
@@ -298,6 +306,9 @@
     <form method="post">
       {% csrf_token %}<input type="hidden" name="action" value="add_surgery">
       <div class="p-5 max-h-[75vh] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {% if surgery_form.non_field_errors %}
+          <div class="sm:col-span-2 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600">{{ surgery_form.non_field_errors|join:", " }}</div>
+        {% endif %}
         {% for field in surgery_form %}
           <div class="{% if field.name in 'surgery_notes,push_to_billing,auto_schedule_postop' %}sm:col-span-2{% endif %}">{% include "components/_form_field.html" with field=field %}</div>
         {% endfor %}
@@ -311,7 +322,7 @@
 </div>
 
 <!-- 6. Eye Recall Modal -->
-<div id="eyeFollowupModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+<div id="eyeFollowupModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if error_modal == 'eyeFollowupModal' or followup_form.errors %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
   <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
     <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
       <h3 class="text-sm font-bold">Schedule Eye Follow-Up Recall</h3>
@@ -319,7 +330,12 @@
     </div>
     <form method="post">
       {% csrf_token %}<input type="hidden" name="action" value="add_followup">
-      <div class="p-5 space-y-3">{% for field in followup_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="p-5 space-y-3">
+        {% if followup_form.non_field_errors %}
+          <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600">{{ followup_form.non_field_errors|join:", " }}</div>
+        {% endif %}
+        {% for field in followup_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}
+      </div>
       <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
         <button type="button" onclick="closeModal('eyeFollowupModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
         <button type="submit" class="h-9 px-5 rounded-md bg-primary text-primary-foreground text-xs font-semibold cursor-pointer">Queue Recall</button>
@@ -329,7 +345,7 @@
 </div>
 
 <!-- 7. Dental Cross-Referral Modal -->
-<div id="eyeReferralModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+<div id="eyeReferralModal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm {% if error_modal == 'eyeReferralModal' or referral_form.errors %}flex{% else %}hidden{% endif %} items-center justify-center p-4">
   <div class="bg-card border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
     <div class="px-5 py-3.5 border-b border-border flex justify-between items-center">
       <h3 class="text-sm font-bold">Refer Patient to Dental Hospital</h3>
@@ -337,7 +353,12 @@
     </div>
     <form method="post">
       {% csrf_token %}<input type="hidden" name="action" value="add_referral">
-      <div class="p-5 space-y-3">{% for field in referral_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}</div>
+      <div class="p-5 space-y-3">
+        {% if referral_form.non_field_errors %}
+          <div class="rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600">{{ referral_form.non_field_errors|join:", " }}</div>
+        {% endif %}
+        {% for field in referral_form %}{% include "components/_form_field.html" with field=field %}{% endfor %}
+      </div>
       <div class="px-5 py-3 border-t border-border bg-muted/20 flex justify-end gap-2">
         <button type="button" onclick="closeModal('eyeReferralModal')" class="h-9 px-4 rounded-md border border-input bg-background text-xs cursor-pointer">Cancel</button>
         <button type="submit" class="h-9 px-5 rounded-md bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Send Referral</button>
@@ -376,6 +397,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const row = document.createElement('div');
         row.className = 'med-rx-row p-2 rounded-lg border border-border bg-muted/15 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center';
         const siteVal = data.site_or_eye || 'Both Eyes (OU)';
+        const autoFreq = !data.frequency ? 'data-auto-filled="1"' : '';
+        const autoDur = !data.duration ? 'data-auto-filled="1"' : '';
         row.innerHTML = `
           <input type="text" name="med_name" value="${escAttr(data.medicine_name || '')}" placeholder="Search eye drop / med or type custom..." class="sm:col-span-3 h-8 px-2 rounded border border-input bg-background text-xs" />
           <input type="text" name="med_dosage" value="${escAttr(data.dosage || '')}" placeholder="1 drop" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
@@ -385,8 +408,8 @@ document.addEventListener('DOMContentLoaded', () => {
             <option value="Left Eye (OS)" ${siteVal === 'Left Eye (OS)' ? 'selected' : ''}>OS (Left)</option>
             <option value="Oral" ${siteVal === 'Oral' ? 'selected' : ''}>Oral</option>
           </select>
-          <input type="text" name="med_frequency" value="${escAttr(data.frequency || 'QID')}" placeholder="QID / BD" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
-          <input type="text" name="med_duration" value="${escAttr(data.duration || '2 Weeks')}" placeholder="2 Weeks" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+          <input type="text" name="med_frequency" value="${escAttr(data.frequency || 'QID')}" ${autoFreq} placeholder="QID / BD" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
+          <input type="text" name="med_duration" value="${escAttr(data.duration || '2 Weeks')}" ${autoDur} placeholder="2 Weeks" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
           <input type="text" name="med_instructions" value="${escAttr(data.instructions || '')}" placeholder="Instructions" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
           <button type="button" data-remove-med-row class="sm:col-span-1 h-8 px-2 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 font-semibold cursor-pointer" title="Remove row">✕</button>
         `;

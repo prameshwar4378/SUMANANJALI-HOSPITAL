@@ -59,7 +59,7 @@
     <div class="overflow-x-auto">
       <table class="w-full text-xs text-left border-collapse">
         <thead class="bg-muted/40 text-muted-foreground">
-          <tr><th class="py-1.5 px-2">Medicine / Eye Drop</th><th class="py-1.5 px-2">Dosage</th><th class="py-1.5 px-2">Site / Eye</th><th class="py-1.5 px-2">Frequency</th><th class="py-1.5 px-2">Duration</th></tr>
+          <tr><th class="py-1.5 px-2">Medicine / Eye Drop</th><th class="py-1.5 px-2">Dosage</th><th class="py-1.5 px-2">Site / Eye</th><th class="py-1.5 px-2">Frequency</th><th class="py-1.5 px-2">Duration</th><th class="py-1.5 px-2">Instructions</th></tr>
         </thead>
         <tbody class="divide-y divide-border">
           {% for it in rx.items.all %}
@@ -69,11 +69,17 @@
             <td class="py-1.5 px-2">{{ it.site_or_eye }}</td>
             <td class="py-1.5 px-2 font-mono">{{ it.frequency }}</td>
             <td class="py-1.5 px-2">{{ it.duration }}</td>
+            <td class="py-1.5 px-2 text-muted-foreground">{{ it.instructions|default:"—" }}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    {% if rx.notes %}
+      <div class="text-[11px] rounded-md border border-border bg-muted/20 px-2.5 py-1.5 text-muted-foreground">
+        <strong class="text-foreground">Doctor Rx Notes:</strong> {{ rx.notes }}
+      </div>
+    {% endif %}
 
     <form method="post" action="{% url 'prescriptions:medical_dispense' rx.pk %}" class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
       {% csrf_token %}

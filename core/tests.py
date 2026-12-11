@@ -45,7 +45,8 @@ class HospitalEndToEndTests(TestCase):
         cls.medical_unit = BillingUnit.objects.get(code=BillingUnit.Code.MEDICAL)
         cls.optical_unit = BillingUnit.objects.get(code=BillingUnit.Code.OPTICAL)
 
-        cls.developer = User.objects.get(username="developer")
+        cls.developer = User.objects.get(username="admin")
+        cls.master_admin = cls.developer
         cls.dental_admin = User.objects.get(username="dental_admin")
         cls.eye_admin = User.objects.get(username="eye_admin")
         cls.reception = User.objects.get(username="reception")
@@ -762,7 +763,7 @@ class HospitalEndToEndTests(TestCase):
         staff_list = self.client.get(reverse("accounts:staff_list"))
         self.assertEqual(staff_list.status_code, 200)
         self.assertContains(staff_list, self.dentist.username)
-        self.assertNotContains(staff_list, self.developer.username)
+        self.assertNotContains(staff_list, f">{self.developer.username}<")
         self.assertNotContains(staff_list, self.ophthalmologist.username)
 
         # Cross-unit and Developer-only endpoints return 403
@@ -1440,8 +1441,24 @@ class HospitalEndToEndTests(TestCase):
         self.assertContains(modal_res, 'id="id_age_years"')
         self.assertContains(modal_res, 'id="id_age_months"')
         self.assertContains(modal_res, 'id="dobAgePreview"')
-        self.assertTrue(modal_res.context["form"].fields["age_years"].widget.attrs.get("readonly"))
+        self.assertFalse(modal_res.context["form"].fields["age_years"].widget.attrs.get("readonly"))
         self.assertTrue(modal_res.context["form"].fields["age_months"].widget.attrs.get("readonly"))
+
+        # Manual age_years entry without DOB succeeds cleanly
+        manual_res = self.client.post(
+            reverse("patients:patient_create"),
+            {
+                "full_name": "Manual Age Patient",
+                "gender": "F",
+                "phone": "7776824564",
+                "age_years": "42",
+                "date_of_birth": "",
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(manual_res.status_code, 200)
+        self.assertTrue(manual_res.json()["ok"])
+        self.assertEqual(Patient.objects.get(full_name="Manual Age Patient").age_years, 42)
 
         today = timezone.localdate()
         future_res = self.client.post(
@@ -3403,6 +3420,20 @@ class HospitalEndToEndTests(TestCase):
         self.developer.refresh_from_db()
         self.assertTrue(self.developer.is_active)
 
+        # Admin branding check: UI pages show Master Admin / Full Admin / Admin Panel cleanly
+        admin_staff_list = self.client.get(reverse("accounts:staff_list"))
+        self.assertContains(admin_staff_list, "Full Admin")
+        self.assertNotContains(admin_staff_list, "Full Developer")
+        admin_detail = self.client.get(reverse("accounts:staff_detail", args=[self.developer.pk]), HTTP_X_MODAL_FORM="1")
+        self.assertContains(admin_detail, "Master Admin")
+        self.assertContains(admin_detail, "All Units (Admin)")
+        self.assertNotContains(admin_detail, "Developer")
+        admin_form_get = self.client.get(reverse("accounts:staff_create"), HTTP_X_MODAL_FORM="1")
+        self.assertContains(admin_form_get, "Master Admin Access")
+        profile_res = self.client.get(reverse("accounts:profile"))
+        self.assertContains(profile_res, "All Units (Admin)")
+        self.assertNotContains(profile_res, "Developer")
+
         src_role = DynamicRole.objects.filter(is_active=True).first()
         self.assertIsNotNone(src_role)
         role_list_res = self.client.get(reverse("accounts:role_list"))
@@ -5234,3 +5265,421 @@ class HospitalEndToEndTests(TestCase):
         self.assertContains(logout_res, 'data-toast-level="info"')
         self.assertContains(logout_res, "border-l-sky-500")
         self.assertContains(logout_res, "You have been logged out safely.")
+
+    def test_token_and_booking_opd_catalog_service_selector_and_invoice_sync(self):
+        """Walk-in Token & Booking expose dynamic unit-scoped Catalog Service dropdown, apply its fee, and preselect it on Invoice."""
+        demo_proc = ServiceItem.objects.create(
+            billing_unit=self.dental_unit,
+            category=ServiceItem.Category.PROCEDURE,
+            code="DEN-DEMO",
+            name="Demo Dental Check",
+            default_price=Decimal("500.00"),
+            tax_percent=Decimal("5.00"),
+            is_active=True,
+        )
+        eye_srv = ServiceItem.objects.filter(billing_unit=self.eye_unit, is_active=True).first()
+        self.assertIsNotNone(eye_srv)
+
+        self.client.force_login(self.developer)
+        # 1. Both quick_walkin and appointment_book include consult_service dropdown, unit_services map, and quick-add URL
+        walkin_get = self.client.get(reverse("appointments:quick_walkin"), HTTP_X_MODAL_FORM="1")
+        self.assertEqual(walkin_get.status_code, 200)
+        self.assertContains(walkin_get, 'name="consult_service"')
+        self.assertContains(walkin_get, "Demo Dental Check")
+        self.assertContains(walkin_get, "category=CONSULTATION")
+
+        book_get = self.client.get(reverse("appointments:appointment_book"), HTTP_X_MODAL_FORM="1")
+        self.assertEqual(book_get.status_code, 200)
+        self.assertContains(book_get, 'name="consult_service"')
+        self.assertContains(book_get, "unit_services")
+
+        # Inline quick-add respects ?category=CONSULTATION preset and returns category in JSON
+        inline_srv_get = self.client.get(
+            f"{reverse('billing:service_create')}?inline=1&unit={self.dental_unit.pk}&category=CONSULTATION",
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(inline_srv_get.status_code, 200)
+        self.assertEqual(inline_srv_get.context["form"].initial.get("category"), ServiceItem.Category.CONSULTATION)
+
+        # 2. Cross-unit service selection is rejected cleanly (422)
+        cross_res = self.client.post(
+            reverse("appointments:quick_walkin"),
+            {
+                "full_name": "Cross Unit Test",
+                "phone": "9373453785",
+                "billing_unit": str(self.dental_unit.pk),
+                "doctor": str(self.dentist.pk),
+                "push_consult_fee": "on",
+                "consult_service": str(eye_srv.pk),
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(cross_res.status_code, 422)
+
+        # 3. Issuing walk-in token with selected Catalog Service applies price/service onto BillableOrder & preselects in Invoice
+        token_res = self.client.post(
+            reverse("appointments:quick_walkin"),
+            {
+                "full_name": "Token Catalog Patient",
+                "phone": "9373453785",
+                "gender": "M",
+                "age_years": "31",
+                "billing_unit": str(self.dental_unit.pk),
+                "doctor": str(self.dentist.pk),
+                "push_consult_fee": "on",
+                "consult_service": str(demo_proc.pk),
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(token_res.status_code, 200)
+        self.assertTrue(token_res.json()["ok"])
+        pat = Patient.objects.get(full_name="Token Catalog Patient")
+        apt = Appointment.objects.get(patient=pat)
+        ord_obj = BillableOrder.objects.get(appointment=apt)
+        self.assertEqual(ord_obj.service_item, demo_proc)
+        self.assertEqual(ord_obj.unit_price, Decimal("500.00"))
+        self.assertEqual(ord_obj.tax_percent, Decimal("5.00"))
+
+        inv_get = self.client.get(
+            reverse("billing:invoice_create") + f"?apt={apt.pk}&patient={pat.pk}&unit={self.dental_unit.pk}",
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(inv_get.status_code, 200)
+        self.assertContains(inv_get, f'<option value="{demo_proc.pk}" selected>{demo_proc.name}</option>')
+
+        # 4. Receptionist (without billing.services, with appointments.book) can still access unit service search JSON
+        self.client.force_login(self.reception)
+        srv_json = self.client.get(f"{reverse('billing:service_search_json')}?unit={self.dental_unit.pk}")
+        self.assertEqual(srv_json.status_code, 200)
+        self.assertTrue(any(s["id"] == demo_proc.pk for s in srv_json.json()["services"]))
+
+    def test_consultation_list_cross_date_visibility_and_patients_opd_nav(self):
+        """Dedicated Consultation List inside Patients & OPD surfaces all IN_CONSULT & completed visits across all dates without opening 360 profiles."""
+        today = timezone.localdate()
+        yesterday = today - timedelta(days=1)
+
+        pat_old = Patient.objects.create(full_name="Old Consult Patient", phone="7776824564", age_years=35)
+        pat_today = Patient.objects.create(full_name="Today Consult Patient", phone="9373453785", age_years=28)
+
+        apt_prev_open = Appointment.objects.create(
+            patient=pat_old,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=yesterday,
+            token_number="D-04",
+            status=Appointment.Status.IN_CONSULT,
+            chief_reason="Severe molar pain",
+        )
+        DentalConsultation.objects.create(
+            appointment=apt_prev_open,
+            patient=pat_old,
+            dentist=self.dentist,
+            chief_complaint="Molar sensitivity",
+            diagnosis="Deep Dental Caries #36",
+            treatment_notes="RCT Access Opening Started",
+        )
+
+        apt_today_open = Appointment.objects.create(
+            patient=pat_today,
+            billing_unit=self.eye_unit,
+            doctor=self.ophthalmologist,
+            appointment_date=today,
+            token_number="E-01",
+            status=Appointment.Status.IN_CONSULT,
+            chief_reason="Blurred vision",
+        )
+
+        apt_done = Appointment.objects.create(
+            patient=pat_old,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=yesterday,
+            token_number="D-01",
+            status=Appointment.Status.COMPLETED,
+            chief_reason="Routine scaling",
+        )
+
+        # 1. Admin / Reception sees BOTH yesterday's and today's IN_CONSULT visits immediately + single sidebar group expanded
+        self.client.force_login(self.developer)
+        res = self.client.get(reverse("appointments:consultation_list"))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Consultation List")
+        self.assertContains(res, pat_old.full_name)
+        self.assertContains(res, pat_today.full_name)
+        self.assertContains(res, "Deep Dental Caries #36")
+        self.assertContains(res, "RCT Access Opening Started")
+        self.assertContains(res, "Open from Previous Day")
+        self.assertNotContains(res, "D-01")  # Completed is excluded on default IN_CONSULT tab
+        open_groups = [g["key"] for g in res.context["sidebar_nav"]["groups"] if g["is_active"]]
+        self.assertEqual(open_groups, ["patients_opd"])
+
+        # 2. Switching to COMPLETED tab shows completed visits; Unit isolation restricts Dentist to Dental only
+        comp_res = self.client.get(f"{reverse('appointments:consultation_list')}?stage=COMPLETED")
+        self.assertEqual(comp_res.status_code, 200)
+        self.assertContains(comp_res, "D-01")
+        self.assertNotContains(comp_res, "D-04")
+
+        self.client.force_login(self.dentist)
+        dent_res = self.client.get(reverse("appointments:consultation_list"))
+        self.assertEqual(dent_res.status_code, 200)
+        self.assertContains(dent_res, pat_old.full_name)
+        self.assertNotContains(dent_res, pat_today.full_name)
+
+        # 3. Completing a consultation from the Consultation List redirects cleanly back
+        done_res = self.client.post(
+            reverse("appointments:appointment_status", args=[apt_prev_open.pk]),
+            {"action": "COMPLETE", "next": reverse("appointments:consultation_list")},
+        )
+        self.assertEqual(done_res.status_code, 302)
+        apt_prev_open.refresh_from_db()
+        self.assertEqual(apt_prev_open.status, Appointment.Status.COMPLETED)
+
+    def test_seed_demo_data_uses_only_approved_customer_numbers_and_is_idempotent(self):
+        """seed_demo_data feeds multi-customer hospital records cleanly using strictly 7776824564 & 9373453785."""
+        from django.core.management import call_command
+        from dental.models import DentalLabOrder
+        from ophthalmology.models import EyeSurgeryRecord
+        from prescriptions.models import CrossReferral, MedicinePrescription, OpticalPrescription
+
+        allowed = {"7776824564", "9373453785"}
+        call_command("seed_demo_data")
+
+        patients = list(Patient.objects.all())
+        self.assertGreaterEqual(len(patients), 14)
+        used_phones = set()
+        for pat in patients:
+            digits = "".join(ch for ch in (pat.phone or "") if ch.isdigit())[-10:]
+            self.assertIn(digits, allowed)
+            used_phones.add(digits)
+            if pat.alt_phone:
+                alt_digits = "".join(ch for ch in pat.alt_phone if ch.isdigit())[-10:]
+                self.assertIn(alt_digits, allowed)
+            if pat.emergency_contact_phone:
+                emg_digits = "".join(ch for ch in pat.emergency_contact_phone if ch.isdigit())[-10:]
+                self.assertIn(emg_digits, allowed)
+        self.assertEqual(used_phones, allowed)
+
+        self.assertGreaterEqual(DentalLabOrder.objects.count(), 4)
+        self.assertGreaterEqual(EyeSurgeryRecord.objects.count(), 4)
+        self.assertGreaterEqual(MedicinePrescription.objects.count(), 5)
+        self.assertGreaterEqual(OpticalPrescription.objects.count(), 4)
+        self.assertGreaterEqual(CrossReferral.objects.count(), 2)
+        self.assertGreaterEqual(BillableOrder.objects.filter(status=BillableOrder.Status.PENDING).count(), 4)
+        self.assertGreaterEqual(Invoice.objects.count(), 9)
+
+        # Idempotent re-run does not duplicate demo patients
+        count_before = Patient.objects.count()
+        call_command("seed_demo_data")
+        self.assertEqual(Patient.objects.count(), count_before)
+
+    def test_phase1_reliability_emr_tokens_billing_and_reports(self):
+        """Phase 1 regression: read-only EMR GETs, token sequences, ₹0 paid status, refund delete guard, 422 preservation, reports & Rx notes."""
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from django.test import RequestFactory
+        from prescriptions.models import MedicinePrescriptionItem
+        from reports.exporters import export_report_excel
+        from reports.services import build_hospital_report_data
+
+        today = timezone.localdate()
+        tomorrow = today + timedelta(days=1)
+        p1 = Patient.objects.create(full_name="Phase1 Audit Patient", phone="7776824564", age_years=30)
+
+        # 1. EMR GET views never auto-create empty records; CALLED -> OPTOMETRY preserves wait timing
+        den_apt = Appointment.objects.create(
+            patient=p1,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=today,
+            status=Appointment.Status.CHECKED_IN,
+            token_number="D-901",
+        )
+        self.client.force_login(self.dentist)
+        dc_get = self.client.get(reverse("dental:consult", args=[den_apt.pk]))
+        self.assertEqual(dc_get.status_code, 200)
+        self.assertEqual(DentalConsultation.objects.filter(appointment=den_apt).count(), 0)
+
+        eye_apt = Appointment.objects.create(
+            patient=p1,
+            billing_unit=self.eye_unit,
+            doctor=self.ophthalmologist,
+            appointment_date=today,
+            status=Appointment.Status.CALLED,
+            token_number="E-901",
+            checked_in_at=timezone.now() - timedelta(minutes=12),
+        )
+        self.client.force_login(self.optometrist)
+        opt_get = self.client.get(reverse("ophthalmology:optometry", args=[eye_apt.pk]))
+        self.assertEqual(opt_get.status_code, 200)
+        eye_apt.refresh_from_db()
+        self.assertEqual(eye_apt.status, Appointment.Status.OPTOMETRY)
+        self.assertIsNone(eye_apt.wait_minutes)
+        self.assertGreaterEqual(eye_apt.live_wait_minutes, 12)
+        self.assertEqual(OptometryWorkup.objects.filter(appointment=eye_apt).count(), 0)
+
+        self.client.force_login(self.ophthalmologist)
+        eye_get = self.client.get(reverse("ophthalmology:exam", args=[eye_apt.pk]))
+        self.assertEqual(eye_get.status_code, 200)
+        self.assertEqual(EyeClinicalExam.objects.filter(appointment=eye_apt).count(), 0)
+
+        # Simulate consult start 12m after check-in for report wait-time format check
+        Appointment.objects.filter(pk=eye_apt.pk).update(
+            consult_started_at=eye_apt.checked_in_at + timedelta(minutes=12)
+        )
+
+        # 2. Allocating token for non-today date never overwrites today's unit counter
+        BillingUnit.allocate_token_number(self.dental_unit.pk, target_date=today)
+        self.dental_unit.refresh_from_db()
+        today_seq = self.dental_unit.last_token_seq
+        t_tok1 = BillingUnit.allocate_token_number(self.dental_unit.pk, target_date=tomorrow)
+        Appointment.objects.create(
+            patient=p1,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            appointment_date=tomorrow,
+            token_number=t_tok1,
+        )
+        t_tok2 = BillingUnit.allocate_token_number(self.dental_unit.pk, target_date=tomorrow)
+        self.assertNotEqual(t_tok1, t_tok2)
+        self.dental_unit.refresh_from_db()
+        self.assertEqual(self.dental_unit.last_token_date, today)
+        self.assertEqual(self.dental_unit.last_token_seq, today_seq)
+
+        # 3. ₹0.00 invoice computes PAID status and ₹0 due
+        zero_inv = Invoice.objects.create(
+            patient=p1,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            created_by=self.cashier,
+        )
+        InvoiceItem.objects.create(
+            invoice=zero_inv,
+            description="Complimentary Follow-Up",
+            quantity=1,
+            unit_price=Decimal("0.00"),
+            tax_percent=Decimal("0.00"),
+        )
+        zero_inv.recalculate_totals()
+        zero_inv.refresh_from_db()
+        self.assertEqual(zero_inv.status, Invoice.Status.PAID)
+        self.assertEqual(zero_inv.due_amount, Decimal("0.00"))
+
+        # 4. Transaction delete refund guard + same-day refund net daily_series math
+        paid_inv = Invoice.objects.create(
+            patient=p1,
+            billing_unit=self.dental_unit,
+            doctor=self.dentist,
+            created_by=self.cashier,
+        )
+        InvoiceItem.objects.create(
+            invoice=paid_inv,
+            description="Scaling Procedure",
+            quantity=1,
+            unit_price=Decimal("1000.00"),
+            tax_percent=Decimal("0.00"),
+        )
+        paid_inv.recalculate_totals()
+        tx_pay = PaymentTransaction.objects.create(
+            invoice=paid_inv,
+            transaction_type=PaymentTransaction.TransactionType.PAYMENT,
+            payment_mode=PaymentTransaction.PaymentMode.CASH,
+            amount=Decimal("1000.00"),
+            received_by=self.cashier,
+        )
+        tx_ref = PaymentTransaction.objects.create(
+            invoice=paid_inv,
+            transaction_type=PaymentTransaction.TransactionType.REFUND,
+            payment_mode=PaymentTransaction.PaymentMode.CASH,
+            amount=Decimal("300.00"),
+            received_by=self.cashier,
+        )
+        PaymentTransaction.objects.filter(pk=tx_pay.pk).update(paid_at=timezone.now() - timedelta(hours=2))
+        PaymentTransaction.objects.filter(pk=tx_ref.pk).update(paid_at=timezone.now() - timedelta(hours=1))
+
+        self.client.force_login(self.dental_admin)
+        del_pay_res = self.client.post(reverse("billing:transaction_delete", args=[paid_inv.pk, tx_pay.pk]))
+        self.assertEqual(del_pay_res.status_code, 302)
+        self.assertTrue(PaymentTransaction.objects.filter(pk=tx_pay.pk).exists())
+        paid_inv.refresh_from_db()
+        self.assertEqual(paid_inv.paid_amount, Decimal("700.00"))
+
+        # 5. Concurrent already-billed order returns 422 and preserves custom row + notes
+        already_billed_ord = BillableOrder.objects.create(
+            patient=p1,
+            billing_unit=self.dental_unit,
+            description="Crown Impression",
+            quantity=1,
+            unit_price=Decimal("1500.00"),
+            ordered_by=self.dentist,
+            status=BillableOrder.Status.BILLED,
+            invoice=paid_inv,
+        )
+        self.client.force_login(self.cashier)
+        err_422 = self.client.post(
+            reverse("billing:invoice_create"),
+            {
+                "billing_unit": str(self.dental_unit.pk),
+                "patient": str(p1.pk),
+                "doctor": str(self.dentist.pk),
+                "notes": "Preserve This Custom Note",
+                "submit_action": "create_invoice",
+                "row_order_id": [str(already_billed_ord.pk)],
+                "item_service_id": [""],
+                "item_description": ["Preserve Item Desc"],
+                "item_quantity": ["1"],
+                "item_price": ["777.00"],
+                "item_tax": ["0.00"],
+            },
+            HTTP_X_MODAL_FORM="1",
+        )
+        self.assertEqual(err_422.status_code, 422)
+        self.assertContains(err_422, "Preserve This Custom Note", status_code=422)
+        self.assertContains(err_422, "Preserve Item Desc", status_code=422)
+        self.assertContains(err_422, "777.00", status_code=422)
+
+        # 6. Reports daily_series same-day refund net math & Excel Wait Time format
+        rf = RequestFactory()
+        req = rf.get("/reports/", {"preset": "today"})
+        req.user = self.developer
+        report_data = build_hospital_report_data(req)
+        today_slot = [slot for slot in report_data["daily_series"] if slot["date"] == today]
+        self.assertEqual(len(today_slot), 1)
+        self.assertEqual(today_slot[0]["collected"], Decimal("700.00"))
+
+        xlsx_res = export_report_excel(req, report_data)
+        wb = load_workbook(BytesIO(xlsx_res.content))
+        ws_exec = wb["Executive Summary"]
+        wait_cell = None
+        for row_cells in ws_exec.iter_rows(min_row=5, max_col=2):
+            if row_cells[0].value == "Average OPD Wait Time (mins)":
+                wait_cell = row_cells[1]
+                break
+        self.assertIsNotNone(wait_cell)
+        self.assertEqual(wait_cell.value, 12.0)
+        self.assertEqual(wait_cell.number_format, "0.0")
+        self.assertNotIn("₹", wait_cell.number_format)
+
+        # 7. Rx print & Medical queue display item instructions & Rx notes
+        rx = MedicinePrescription.objects.create(
+            patient=p1,
+            source_unit=self.dental_unit,
+            prescribed_by=self.dentist,
+            notes="Avoid cold water for 24h",
+        )
+        MedicinePrescriptionItem.objects.create(
+            prescription=rx,
+            medicine_name="Amoxicillin",
+            dosage="500 mg",
+            site_or_eye="Oral",
+            frequency="1-0-1",
+            duration="5 Days",
+            instructions="After breakfast",
+        )
+        self.client.force_login(self.medical)
+        mq = self.client.get(reverse("prescriptions:medical_queue"))
+        self.assertContains(mq, "After breakfast")
+        self.assertContains(mq, "Avoid cold water for 24h")
+        rxp = self.client.get(reverse("prescriptions:rx_print", args=[rx.pk]))
+        self.assertContains(rxp, "After breakfast")
+        self.assertContains(rxp, "Avoid cold water for 24h")
+

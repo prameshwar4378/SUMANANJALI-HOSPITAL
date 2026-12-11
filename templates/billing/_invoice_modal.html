@@ -203,7 +203,7 @@
             {% for cl in prefill_custom_lines %}
             <tr class="inv-row">
               <td class="p-1.5 min-w-[220px]">
-                <input type="hidden" name="row_order_id" value="">
+                <input type="hidden" name="row_order_id" value="{{ cl.row_order_id|default:'' }}">
                 <select name="item_service_id" class="srv-select w-full h-8 rounded border border-input bg-background px-2 text-xs">
                   {% if cl.service_item_id %}
                     <option value="{{ cl.service_item_id }}" selected>{{ cl.service_name }}</option>
@@ -243,14 +243,14 @@
           <div>
             <label class="block font-semibold mb-1">Type</label>
             <select name="initial_payment_type" id="initialPayTypeSelect" data-no-search class="w-full h-8 px-2 rounded border border-input bg-background text-xs">
-              <option value="PAYMENT">Full / Regular Payment</option>
-              <option value="ADVANCE">Advance / Installment</option>
+              <option value="PAYMENT" {% if initial_pay_type_val != 'ADVANCE' %}selected{% endif %}>Full / Regular Payment</option>
+              <option value="ADVANCE" {% if initial_pay_type_val == 'ADVANCE' %}selected{% endif %}>Advance / Installment</option>
             </select>
           </div>
           <div>
             <label class="block font-semibold mb-1">Mode</label>
             <select name="initial_payment_mode" data-no-search class="w-full h-8 px-2 rounded border border-input bg-background text-xs">
-              {% for val, lbl in payment_modes %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}
+              {% for val, lbl in payment_modes %}<option value="{{ val }}" {% if initial_pay_mode_val == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
             </select>
           </div>
           <div>
@@ -264,11 +264,11 @@
                 <button type="button" id="creditZeroPayBtn" class="text-[11px] font-semibold text-amber-600 hover:underline cursor-pointer" title="Mark invoice as unpaid / due">₹0 Due</button>
               </div>
             </div>
-            <input type="number" step="0.01" min="0" name="initial_payment_amount" id="initialPayAmtInput" placeholder="0.00" class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs font-mono" />
+            <input type="number" step="0.01" min="0" name="initial_payment_amount" id="initialPayAmtInput" value="{{ initial_pay_amt_val|default:'' }}" placeholder="0.00" class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs font-mono" />
           </div>
           <div>
             <label class="block font-semibold mb-1">UTR / Card Ref</label>
-            <input type="text" name="initial_payment_ref" placeholder="Optional..." class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
+            <input type="text" name="initial_payment_ref" value="{{ initial_pay_ref_val|default:'' }}" placeholder="Optional..." class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
           </div>
         </div>
       </div>
@@ -284,11 +284,11 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="block font-semibold mb-1">Discount (₹)</label>
-            <input type="number" step="0.01" min="0" name="discount_amount" id="discountInput" value="0" class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
+            <input type="number" step="0.01" min="0" name="discount_amount" id="discountInput" value="{{ discount_amount_val|default:'0' }}" class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
           </div>
           <div>
             <label class="block font-semibold mb-1">Discount Reason</label>
-            <input type="text" name="discount_reason" placeholder="Optional..." class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
+            <input type="text" name="discount_reason" value="{{ discount_reason_val|default:'' }}" placeholder="Optional..." class="w-full h-8 px-2.5 rounded border border-input bg-background text-xs" />
           </div>
         </div>
         {% endif %}

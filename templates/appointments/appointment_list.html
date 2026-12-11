@@ -247,12 +247,9 @@
             {% endif %}
             {% wa_can_manual 'APPOINTMENT_BOOKED' as can_wa_apt_booked %}
             {% wa_can_manual 'WALKIN_TOKEN' as can_wa_walkin %}
-            {% wa_can_manual 'TOKEN_CALLED' as can_wa_called %}
             {% wa_can_manual 'APPOINTMENT_COMPLETED' as can_wa_done %}
             {% if apt.status == 'COMPLETED' and can_wa_done %}
               <button type="button" onclick="openWhatsAppModal({eventKey:'APPOINTMENT_COMPLETED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] cursor-pointer">WhatsApp</button>
-            {% elif apt.status == 'CALLED' and can_wa_called %}
-              <button type="button" onclick="openWhatsAppModal({eventKey:'TOKEN_CALLED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] cursor-pointer">WhatsApp</button>
             {% elif apt.token_number and can_wa_walkin %}
               <button type="button" onclick="openWhatsAppModal({eventKey:'WALKIN_TOKEN', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold text-[11px] cursor-pointer">WhatsApp</button>
             {% elif can_wa_apt_booked and apt.status != 'CANCELLED' %}

@@ -49,13 +49,16 @@ def feature_required(*features, require_all=False):
 
 
 def developer_required(view_func):
-    """Decorator restricting access strictly to Developer / Master Admin accounts."""
+    """Decorator restricting access strictly to Master Admin accounts."""
 
     @login_required
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
-        if not getattr(request.user, "is_full_developer", False):
-            raise PermissionDenied("Developer master access is required.")
+        if not getattr(request.user, "is_full_admin", False):
+            raise PermissionDenied("Master Admin access is required.")
         return view_func(request, *args, **kwargs)
 
     return _wrapped
+
+
+master_admin_required = developer_required

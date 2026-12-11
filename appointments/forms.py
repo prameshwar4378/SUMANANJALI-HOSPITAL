@@ -1,5 +1,6 @@
 from decimal import Decimal
 from django import forms
+from django.db.models import Case, IntegerField, When
 from django.utils import timezone
 
 from accounts.models import User
@@ -85,29 +86,69 @@ def get_unit_doctors_map(units_qs, user=None) -> dict:
 
 
 def get_opd_fee_defaults_map(units_qs, user=None) -> dict:
-    """Return doctor consultation fees and unit CONSULTATION tariff defaults for dynamic prefill."""
+    """Return doctor consultation fees and unit service tariffs for dynamic OPD fee/service prefill."""
     docs = list(get_clinical_doctors_queryset(user=user))
     doctor_fees = {str(doc.pk): str((doc.consultation_fee or Decimal("0.00")).quantize(Decimal("0.01"))) for doc in docs}
     unit_ids = [u.pk for u in units_qs]
+    unit_consult_services = {}
     unit_services = {}
     for srv in (
         ServiceItem.objects.filter(
             billing_unit_id__in=unit_ids,
-            category=ServiceItem.Category.CONSULTATION,
             is_active=True,
         )
+        .annotate(
+            cat_rank=Case(
+                When(category=ServiceItem.Category.CONSULTATION, then=0),
+                default=1,
+                output_field=IntegerField(),
+            )
+        )
         .select_related("billing_unit")
-        .order_by("id")
+        .order_by("cat_rank", "name", "id")
     ):
         uid = str(srv.billing_unit_id)
-        if uid not in unit_services:
-            unit_services[uid] = {
-                "id": str(srv.pk),
-                "name": srv.name,
-                "price": str((srv.default_price or Decimal("0.00")).quantize(Decimal("0.01"))),
-                "tax": str((srv.tax_percent or Decimal("0.00")).quantize(Decimal("0.01"))),
-            }
-    return {"doctor_fees": doctor_fees, "unit_consult_services": unit_services}
+        price_str = str((srv.default_price or Decimal("0.00")).quantize(Decimal("0.01")))
+        entry = {
+            "id": str(srv.pk),
+            "name": srv.name,
+            "price": price_str,
+            "tax": str((srv.tax_percent or Decimal("0.00")).quantize(Decimal("0.01"))),
+            "category": srv.category,
+            "is_consult": srv.category == ServiceItem.Category.CONSULTATION,
+            "label": f"{srv.name} (₹{price_str})",
+        }
+        unit_services.setdefault(uid, []).append(entry)
+        if srv.category == ServiceItem.Category.CONSULTATION and uid not in unit_consult_services:
+            unit_consult_services[uid] = entry
+    return {
+        "doctor_fees": doctor_fees,
+        "unit_consult_services": unit_consult_services,
+        "unit_services": unit_services,
+    }
+
+
+class CatalogServiceChoiceField(forms.ModelChoiceField):
+    """Format active unit catalog service items with price suffix."""
+
+    def label_from_instance(self, obj):
+        price = (obj.default_price or Decimal("0.00")).quantize(Decimal("0.01"))
+        return f"{obj.name} (₹{price})"
+
+
+def _get_clinical_services_queryset(unit_qs):
+    return (
+        ServiceItem.objects.filter(is_active=True, billing_unit__in=unit_qs)
+        .annotate(
+            cat_rank=Case(
+                When(category=ServiceItem.Category.CONSULTATION, then=0),
+                default=1,
+                output_field=IntegerField(),
+            )
+        )
+        .select_related("billing_unit")
+        .order_by("cat_rank", "name", "id")
+    )
 
 
 def resolve_consult_defaults(unit_or_id, doctor_or_id):
@@ -125,7 +166,9 @@ def resolve_consult_defaults(unit_or_id, doctor_or_id):
             billing_unit_id=unit_id,
             category=ServiceItem.Category.CONSULTATION,
             is_active=True,
-        ).first()
+        )
+        .order_by("id")
+        .first()
         if unit_id
         else None
     )
@@ -143,6 +186,24 @@ def resolve_consult_defaults(unit_or_id, doctor_or_id):
     return fee, label[:180]
 
 
+def resolve_consult_service_defaults(unit_or_id, doctor_or_id):
+    """Resolve default (ServiceItem|None, fee, description) for a clinical unit & consulting doctor."""
+    unit_id = _resolve_unit_id(unit_or_id)
+    consult_srv = (
+        ServiceItem.objects.filter(
+            billing_unit_id=unit_id,
+            category=ServiceItem.Category.CONSULTATION,
+            is_active=True,
+        )
+        .order_by("id")
+        .first()
+        if unit_id
+        else None
+    )
+    fee, label = resolve_consult_defaults(unit_or_id, doctor_or_id)
+    return consult_srv, fee, label
+
+
 class AppointmentBookForm(StyledModelForm):
     """Book or walk-in register a patient appointment with slot conflict protection."""
 
@@ -150,12 +211,18 @@ class AppointmentBookForm(StyledModelForm):
         required=False,
         label="Override slot conflict (Emergency / Reception priority)",
     )
+    consult_service = CatalogServiceChoiceField(
+        queryset=ServiceItem.objects.none(),
+        required=False,
+        label="Catalog Service (OPD / Checkup)",
+        empty_label="-- Custom / Doctor Fee Only --",
+    )
     consult_fee = forms.DecimalField(
         required=False,
         min_value=Decimal("0.00"),
         max_digits=10,
         decimal_places=2,
-        label="OPD Consultation Charge (₹)",
+        label="OPD Charge (₹)",
         widget=forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
     )
     consult_description = forms.CharField(
@@ -192,6 +259,7 @@ class AppointmentBookForm(StyledModelForm):
         self.fields["billing_unit"].queryset = unit_qs
         self.fields["doctor"].queryset = get_clinical_doctors_queryset(user=user)
         self.fields["patient"].queryset = Patient.objects.order_by("-created_at")
+        self.fields["consult_service"].queryset = _get_clinical_services_queryset(unit_qs)
 
         if not self.is_bound:
             if not self.initial.get("appointment_date"):
@@ -215,7 +283,9 @@ class AppointmentBookForm(StyledModelForm):
             chosen_doc = self.initial.get("doctor") or (
                 getattr(self.instance, "doctor", None) if self.instance and self.instance.pk else None
             )
-            init_fee, init_label = resolve_consult_defaults(chosen_unit, chosen_doc)
+            init_srv, init_fee, init_label = resolve_consult_service_defaults(chosen_unit, chosen_doc)
+            if init_srv and not self.initial.get("consult_service"):
+                self.initial["consult_service"] = init_srv.pk
             self.initial.setdefault("consult_fee", init_fee)
             self.initial.setdefault("consult_description", init_label)
 
@@ -226,6 +296,9 @@ class AppointmentBookForm(StyledModelForm):
             raise forms.ValidationError(
                 f"You do not have access to hospital unit {billing_unit.name}."
             )
+        consult_srv = cleaned.get("consult_service")
+        if consult_srv and billing_unit and consult_srv.billing_unit_id != billing_unit.pk:
+            self.add_error("consult_service", f"Selected service does not belong to {billing_unit.name}.")
         doctor = cleaned.get("doctor")
         apt_date = cleaned.get("appointment_date")
         slot_time = cleaned.get("slot_time")
@@ -440,6 +513,12 @@ class QuickWalkInTokenForm(StyledForm):
         initial=True,
         label="Queue Consultation Fee to Billing Desk",
     )
+    consult_service = CatalogServiceChoiceField(
+        queryset=ServiceItem.objects.none(),
+        required=False,
+        label="Catalog Service (OPD / Checkup)",
+        empty_label="-- Custom / Doctor Fee Only --",
+    )
     consult_fee = forms.DecimalField(
         required=False,
         min_value=Decimal("0.00"),
@@ -464,6 +543,7 @@ class QuickWalkInTokenForm(StyledForm):
         )
         self.fields["billing_unit"].queryset = unit_qs
         self.fields["doctor"].queryset = get_clinical_doctors_queryset(user=user)
+        self.fields["consult_service"].queryset = _get_clinical_services_queryset(unit_qs)
 
         if not self.is_bound:
             chosen_unit = self.initial.get("billing_unit") or unit_qs.first()
@@ -474,7 +554,9 @@ class QuickWalkInTokenForm(StyledForm):
                     doc = get_default_doctor_for_unit(unit_pk, user=user)
                     if doc:
                         self.initial["doctor"] = doc.pk
-            init_fee, init_label = resolve_consult_defaults(chosen_unit, self.initial.get("doctor"))
+            init_srv, init_fee, init_label = resolve_consult_service_defaults(chosen_unit, self.initial.get("doctor"))
+            if init_srv and not self.initial.get("consult_service"):
+                self.initial["consult_service"] = init_srv.pk
             self.initial.setdefault("consult_fee", init_fee)
             self.initial.setdefault("consult_description", init_label)
 
@@ -487,6 +569,10 @@ class QuickWalkInTokenForm(StyledForm):
 
         if self.user and billing_unit and not self.user.can_access_unit(billing_unit):
             raise forms.ValidationError(f"You do not have access to {billing_unit.name}.")
+
+        consult_srv = cleaned.get("consult_service")
+        if consult_srv and billing_unit and consult_srv.billing_unit_id != billing_unit.pk:
+            self.add_error("consult_service", f"Selected service does not belong to {billing_unit.name}.")
 
         if not existing:
             if not full_name:

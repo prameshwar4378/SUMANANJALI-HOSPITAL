@@ -17,7 +17,15 @@ from appointments.queue_utils import apply_opd_queue_status_tabs
 from billing.models import BillableOrder, ServiceItem, get_visit_billing_context
 from core.forms import attach_quick_add
 from core.models import BillingUnit
-from core.utils import is_modal_request, log_audit, modal_or_page_render, modal_or_redirect, paginate_queryset, safe_next_url
+from core.utils import (
+    is_modal_request,
+    log_audit,
+    modal_or_page_render,
+    modal_or_redirect,
+    paginate_queryset,
+    parse_iso_date,
+    safe_next_url,
+)
 from prescriptions.forms import CrossReferralForm, OpticalPrescriptionForm
 from prescriptions.models import CrossReferral, MedicinePrescription, MedicinePrescriptionItem, OpticalPrescription
 from prescriptions.views import get_rx_catalog_payload
@@ -93,7 +101,13 @@ def _handle_optical_rx_action(request, apt, action):
 def eye_queue_view(request):
     _require_eye_unit(request.user)
     today = timezone.localdate()
-    date_str = request.GET.get("date", today.isoformat())
+    if "date" in request.GET:
+        raw_date = (request.GET.get("date") or "").strip()
+        date_obj = parse_iso_date(raw_date)
+        date_str = date_obj.isoformat() if date_obj else ""
+    else:
+        date_obj = today
+        date_str = today.isoformat()
     q = (request.GET.get("q") or "").strip()
 
     qs = (
@@ -101,8 +115,8 @@ def eye_queue_view(request):
         .select_related("patient", "doctor", "patient__medical_profile", "optometry_workup", "eye_exam")
         .prefetch_related("patient__allergies")
     )
-    if date_str:
-        qs = qs.filter(appointment_date=date_str)
+    if date_obj:
+        qs = qs.filter(appointment_date=date_obj)
     if q:
         qs = qs.filter(
             Q(token_number__icontains=q)
@@ -130,43 +144,51 @@ def optometry_workup_view(request, appointment_id):
     )
     patient = apt.patient
 
-    if apt.status in (Appointment.Status.BOOKED, Appointment.Status.CONFIRMED, Appointment.Status.CHECKED_IN):
+    if apt.status in (
+        Appointment.Status.BOOKED,
+        Appointment.Status.CONFIRMED,
+        Appointment.Status.CHECKED_IN,
+        Appointment.Status.CALLED,
+    ):
         apt.status = Appointment.Status.OPTOMETRY
         apt.precheck_started_at = apt.precheck_started_at or timezone.now()
         apt.save(update_fields=["status", "precheck_started_at", "updated_at"])
 
-    workup, _ = OptometryWorkup.objects.get_or_create(
-        appointment=apt,
-        defaults={"patient": patient, "recorded_by": request.user},
-    )
+    workup = OptometryWorkup.objects.filter(appointment=apt).first()
+    if workup is None:
+        workup = OptometryWorkup(appointment=apt, patient=patient, recorded_by=request.user)
 
     form = OptometryWorkupForm(instance=workup)
     existing_optical_rx = apt.optical_prescriptions.first()
     optical_form = OpticalPrescriptionForm(instance=existing_optical_rx)
     optical_modal_open = False
+    error_modal = ""
 
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "ready_for_doctor":
-            apt.status = Appointment.Status.IN_CONSULT
-            apt.consult_started_at = apt.consult_started_at or timezone.now()
-            apt.save(update_fields=["status", "consult_started_at", "updated_at"])
-            log_audit(request, "OPTOMETRY_FORWARDED", workup, f"Marked {apt.appointment_no} ready for ophthalmologist")
+            with transaction.atomic():
+                apt.status = Appointment.Status.IN_CONSULT
+                apt.consult_started_at = apt.consult_started_at or timezone.now()
+                apt.save(update_fields=["status", "consult_started_at", "updated_at"])
+                log_audit(request, "OPTOMETRY_FORWARDED", workup if workup.pk else apt, f"Marked {apt.appointment_no} ready for ophthalmologist")
             messages.success(request, f"{patient.full_name} marked Ready for Ophthalmologist.")
             return redirect("ophthalmology:queue")
         if action == "save_optometry":
             form = OptometryWorkupForm(request.POST, instance=workup)
             if form.is_valid():
-                obj = form.save(commit=False)
-                obj.recorded_by = request.user
-                obj.save()
-                if request.POST.get("forward_doctor") == "1":
-                    apt.status = Appointment.Status.IN_CONSULT
-                    apt.consult_started_at = apt.consult_started_at or timezone.now()
-                    apt.save(update_fields=["status", "consult_started_at", "updated_at"])
-                log_audit(request, "OPTOMETRY_SAVED", obj, f"Saved optometry workup for {patient.uhid}")
+                with transaction.atomic():
+                    obj = form.save(commit=False)
+                    obj.recorded_by = request.user
+                    obj.save()
+                    if request.POST.get("forward_doctor") == "1":
+                        apt.status = Appointment.Status.IN_CONSULT
+                        apt.consult_started_at = apt.consult_started_at or timezone.now()
+                        apt.save(update_fields=["status", "consult_started_at", "updated_at"])
+                    log_audit(request, "OPTOMETRY_SAVED", obj, f"Saved optometry workup for {patient.uhid}")
                 messages.success(request, "Optometry workup saved.")
                 return redirect("ophthalmology:optometry", appointment_id=apt.pk)
+            error_modal = "optometryEditModal"
 
         elif action in ("save_optical_rx", "delete_optical_rx"):
             done, optical_form, existing_optical_rx, optical_modal_open = _handle_optical_rx_action(
@@ -175,7 +197,7 @@ def optometry_workup_view(request, appointment_id):
             if done:
                 return redirect("ophthalmology:optometry", appointment_id=apt.pk)
 
-    past_workups = patient.optometry_workups.exclude(pk=workup.pk).order_by("-created_at")[:6]
+    past_workups = patient.optometry_workups.exclude(appointment=apt).order_by("-created_at")[:6]
     return render(
         request,
         "ophthalmology/optometry_form.html",
@@ -186,6 +208,7 @@ def optometry_workup_view(request, appointment_id):
             "optical_form": optical_form,
             "existing_optical_rx": existing_optical_rx,
             "optical_modal_open": optical_modal_open,
+            "error_modal": error_modal,
             "past_workups": past_workups,
             "optical_rxs": apt.optical_prescriptions.all(),
         },
@@ -213,15 +236,21 @@ def eye_exam_view(request, appointment_id):
         apt.consult_started_at = apt.consult_started_at or timezone.now()
         apt.save(update_fields=["status", "consult_started_at", "updated_at"])
 
-    exam, _ = EyeClinicalExam.objects.get_or_create(
-        appointment=apt,
-        defaults={
-            "patient": patient,
-            "ophthalmologist": request.user if request.user.is_consulting_doctor else apt.doctor,
-            "chief_complaint": apt.chief_reason or "",
-            "diagnosis": "",
-        },
-    )
+    exam = EyeClinicalExam.objects.filter(appointment=apt).first()
+    if exam is None:
+        exam = EyeClinicalExam(
+            appointment=apt,
+            patient=patient,
+            ophthalmologist=request.user if request.user.is_consulting_doctor else apt.doctor,
+            chief_complaint=apt.chief_reason or "",
+            diagnosis="",
+        )
+
+    def _ensure_saved_exam():
+        if not exam.pk:
+            exam.save()
+        return exam
+
     workup = OptometryWorkup.objects.filter(appointment=apt).first()
 
     exam_form = EyeClinicalExamForm(instance=exam)
@@ -232,6 +261,7 @@ def eye_exam_view(request, appointment_id):
     surgery_form = EyeSurgeryRecordForm()
     followup_form = FollowUpPlanForm()
     referral_form = CrossReferralForm(exclude_unit=apt.billing_unit)
+    error_modal = ""
 
     if request.method == "POST":
         action = request.POST.get("action")
@@ -241,7 +271,7 @@ def eye_exam_view(request, appointment_id):
                 apt.status = Appointment.Status.COMPLETED
                 apt.completed_at = timezone.now()
                 apt.save(update_fields=["status", "completed_at", "updated_at"])
-                log_audit(request, "EYE_VISIT_COMPLETED", exam, f"Completed eye visit {apt.appointment_no}")
+                log_audit(request, "EYE_VISIT_COMPLETED", exam if exam.pk else apt, f"Completed eye visit {apt.appointment_no}")
             from notifications.services import trigger_auto_notification
             trigger_auto_notification("APPOINTMENT_COMPLETED", obj=apt, user=request.user)
             messages.success(request, f"Completed Eye visit for {patient.full_name} ({apt.token_number or apt.appointment_no}).")
@@ -252,7 +282,7 @@ def eye_exam_view(request, appointment_id):
             if exam_form.is_valid():
                 marked_complete = request.POST.get("mark_completed") == "1"
                 with transaction.atomic():
-                    exam_form.save()
+                    exam = exam_form.save()
                     if marked_complete:
                         apt.status = Appointment.Status.COMPLETED
                         apt.completed_at = timezone.now()
@@ -263,6 +293,7 @@ def eye_exam_view(request, appointment_id):
                     trigger_auto_notification("APPOINTMENT_COMPLETED", obj=apt, user=request.user)
                 messages.success(request, "Ophthalmology clinical exam saved.")
                 return redirect("ophthalmology:exam", appointment_id=apt.pk)
+            error_modal = "eyeExamModal"
 
         elif action in ("save_optical_rx", "delete_optical_rx"):
             done, optical_form, existing_optical_rx, optical_modal_open = _handle_optical_rx_action(
@@ -274,83 +305,89 @@ def eye_exam_view(request, appointment_id):
         elif action == "add_diagnostic":
             diag_form = EyeDiagnosticReportForm(request.POST, request.FILES)
             if diag_form.is_valid():
-                dr = diag_form.save(commit=False)
-                dr.patient = patient
-                dr.eye_exam = exam
-                dr.uploaded_by = request.user
-                dr.save()
-                if diag_form.cleaned_data.get("push_to_billing"):
-                    srv = diag_form.cleaned_data.get("diagnostic_service") or ServiceItem.objects.filter(
-                        billing_unit=apt.billing_unit,
-                        category=ServiceItem.Category.DIAGNOSTIC,
-                        is_active=True,
-                    ).first()
-                    custom_fee = diag_form.cleaned_data.get("billing_fee")
-                    fee = (
-                        custom_fee
-                        if custom_fee is not None
-                        else (srv.default_price if srv else Decimal("0.00"))
-                    )
-                    if srv is not None or fee > Decimal("0.00"):
-                        BillableOrder.objects.create(
-                            patient=patient,
-                            appointment=apt,
+                with transaction.atomic():
+                    saved_exam = _ensure_saved_exam()
+                    dr = diag_form.save(commit=False)
+                    dr.patient = patient
+                    dr.eye_exam = saved_exam
+                    dr.uploaded_by = request.user
+                    dr.save()
+                    if diag_form.cleaned_data.get("push_to_billing"):
+                        srv = diag_form.cleaned_data.get("diagnostic_service") or ServiceItem.objects.filter(
                             billing_unit=apt.billing_unit,
-                            service_item=srv,
-                            description=f"{dr.get_test_type_display()} ({dr.eye_side})",
-                            quantity=1,
-                            unit_price=fee,
-                            tax_percent=srv.tax_percent if srv else Decimal("0.00"),
-                            ordered_by=request.user,
+                            category=ServiceItem.Category.DIAGNOSTIC,
+                            is_active=True,
+                        ).first()
+                        custom_fee = diag_form.cleaned_data.get("billing_fee")
+                        fee = (
+                            custom_fee
+                            if custom_fee is not None
+                            else (srv.default_price if srv else Decimal("0.00"))
                         )
+                        if srv is not None or fee > Decimal("0.00"):
+                            BillableOrder.objects.create(
+                                patient=patient,
+                                appointment=apt,
+                                billing_unit=apt.billing_unit,
+                                service_item=srv,
+                                description=f"{dr.get_test_type_display()} ({dr.eye_side})",
+                                quantity=1,
+                                unit_price=fee,
+                                tax_percent=srv.tax_percent if srv else Decimal("0.00"),
+                                ordered_by=request.user,
+                            )
                 messages.success(request, f"Saved {dr.get_test_type_display()} report.")
                 return redirect("ophthalmology:exam", appointment_id=apt.pk)
+            error_modal = "eyeDiagModal"
 
         elif action == "add_surgery":
             surgery_form = EyeSurgeryRecordForm(request.POST)
             if surgery_form.is_valid():
-                sr = surgery_form.save(commit=False)
-                sr.patient = patient
-                sr.eye_exam = exam
-                sr.surgeon = request.user if request.user.is_consulting_doctor else apt.doctor
-                if sr.service_item and not sr.procedure_name:
-                    sr.procedure_name = sr.service_item.name
-                sr.save()
+                with transaction.atomic():
+                    saved_exam = _ensure_saved_exam()
+                    sr = surgery_form.save(commit=False)
+                    sr.patient = patient
+                    sr.eye_exam = saved_exam
+                    sr.surgeon = request.user if request.user.is_consulting_doctor else apt.doctor
+                    if sr.service_item and not sr.procedure_name:
+                        sr.procedure_name = sr.service_item.name
+                    sr.save()
 
-                custom_fee = surgery_form.cleaned_data.get("billing_fee")
-                fee = (
-                    custom_fee
-                    if custom_fee is not None
-                    else (sr.service_item.default_price if sr.service_item else Decimal("0.00"))
-                )
-                if surgery_form.cleaned_data.get("push_to_billing") and (sr.service_item is not None or fee > Decimal("0.00")):
-                    BillableOrder.objects.create(
-                        patient=patient,
-                        appointment=apt,
-                        billing_unit=apt.billing_unit,
-                        service_item=sr.service_item,
-                        description=f"{sr.procedure_name} ({sr.eye_side})",
-                        quantity=1,
-                        unit_price=fee,
-                        tax_percent=sr.service_item.tax_percent if sr.service_item else Decimal("0.00"),
-                        ordered_by=request.user,
+                    custom_fee = surgery_form.cleaned_data.get("billing_fee")
+                    fee = (
+                        custom_fee
+                        if custom_fee is not None
+                        else (sr.service_item.default_price if sr.service_item else Decimal("0.00"))
                     )
-
-                if surgery_form.cleaned_data.get("auto_schedule_postop") and sr.status == EyeSurgeryRecord.Status.COMPLETED:
-                    base_date = sr.surgery_date or timezone.localdate()
-                    for days, label in [(1, "Post-Op Day 1"), (7, "Post-Op Week 1"), (30, "Post-Op Month 1")]:
-                        FollowUpPlan.objects.create(
+                    if surgery_form.cleaned_data.get("push_to_billing") and (sr.service_item is not None or fee > Decimal("0.00")):
+                        BillableOrder.objects.create(
                             patient=patient,
+                            appointment=apt,
                             billing_unit=apt.billing_unit,
-                            doctor=sr.surgeon,
-                            source_appointment=apt,
-                            recommended_date=base_date + timedelta(days=days),
-                            purpose=f"{label} — {sr.procedure_name} ({sr.eye_side})",
-                            status=FollowUpPlan.Status.PENDING,
+                            service_item=sr.service_item,
+                            description=f"{sr.procedure_name} ({sr.eye_side})",
+                            quantity=1,
+                            unit_price=fee,
+                            tax_percent=sr.service_item.tax_percent if sr.service_item else Decimal("0.00"),
+                            ordered_by=request.user,
                         )
+
+                    if surgery_form.cleaned_data.get("auto_schedule_postop") and sr.status == EyeSurgeryRecord.Status.COMPLETED:
+                        base_date = sr.surgery_date or timezone.localdate()
+                        for days, label in [(1, "Post-Op Day 1"), (7, "Post-Op Week 1"), (30, "Post-Op Month 1")]:
+                            FollowUpPlan.objects.create(
+                                patient=patient,
+                                billing_unit=apt.billing_unit,
+                                doctor=sr.surgeon,
+                                source_appointment=apt,
+                                recommended_date=base_date + timedelta(days=days),
+                                purpose=f"{label} — {sr.procedure_name} ({sr.eye_side})",
+                                status=FollowUpPlan.Status.PENDING,
+                            )
 
                 messages.success(request, f"Eye surgery/OT record '{sr.procedure_name}' saved.")
                 return redirect("ophthalmology:exam", appointment_id=apt.pk)
+            error_modal = "eyeSurgeryModal"
 
         elif action == "add_med_rx":
             names = request.POST.getlist("med_name")
@@ -421,6 +458,7 @@ def eye_exam_view(request, appointment_id):
                 fu.save()
                 messages.success(request, f"Follow-up recall queued for {fu.recommended_date}.")
                 return redirect("ophthalmology:exam", appointment_id=apt.pk)
+            error_modal = "eyeFollowupModal"
 
         elif action == "add_referral":
             referral_form = CrossReferralForm(request.POST, exclude_unit=apt.billing_unit)
@@ -433,6 +471,7 @@ def eye_exam_view(request, appointment_id):
                 ref.save()
                 messages.success(request, f"Referred patient to {ref.to_unit.name}.")
                 return redirect("ophthalmology:exam", appointment_id=apt.pk)
+            error_modal = "eyeReferralModal"
 
     if request.user.has_feature("billing.services"):
         attach_quick_add(
@@ -475,7 +514,8 @@ def eye_exam_view(request, appointment_id):
             "followup_form": followup_form,
             "referral_form": referral_form,
             "past_workups": patient.optometry_workups.order_by("-created_at")[:6],
-            "past_exams": patient.eye_exams.exclude(pk=exam.pk).order_by("-created_at")[:5],
+            "past_exams": patient.eye_exams.exclude(appointment=apt).order_by("-created_at")[:5],
+            "error_modal": error_modal,
             "diagnostics": patient.eye_diagnostics.all(),
             "surgeries": patient.eye_surgeries.all(),
             "optical_rxs": apt.optical_prescriptions.all(),
@@ -554,9 +594,10 @@ def eye_diagnostic_edit_view(request, pk):
     status_code = 200
     if request.method == "POST":
         if form.is_valid():
-            replaced_file = bool(request.FILES.get("file") and old_name)
+            replaced_file = bool(old_name and request.FILES.get("file"))
             updated = form.save()
-            if replaced_file and old_storage and old_name and updated.file.name != old_name:
+            cleared_file = bool(old_name and not updated.file)
+            if old_storage and old_name and (cleared_file or (replaced_file and updated.file.name != old_name)):
                 transaction.on_commit(lambda s=old_storage, fn=old_name: s.delete(fn))
             log_audit(
                 request,

@@ -243,12 +243,9 @@
     {% endif %}
     {% wa_can_manual 'APPOINTMENT_BOOKED' as can_wa_apt_booked %}
     {% wa_can_manual 'WALKIN_TOKEN' as can_wa_walkin %}
-    {% wa_can_manual 'TOKEN_CALLED' as can_wa_called %}
     {% wa_can_manual 'APPOINTMENT_COMPLETED' as can_wa_completed %}
     {% if apt.status == 'COMPLETED' and can_wa_completed %}
       <button type="button" onclick="openWhatsAppModal({eventKey:'APPOINTMENT_COMPLETED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="inline-flex items-center h-8 px-3 rounded-md bg-[#075E54] text-white font-semibold text-xs cursor-pointer">WhatsApp Summary</button>
-    {% elif apt.status == 'CALLED' and can_wa_called %}
-      <button type="button" onclick="openWhatsAppModal({eventKey:'TOKEN_CALLED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="inline-flex items-center h-8 px-3 rounded-md bg-[#075E54] text-white font-semibold text-xs cursor-pointer">WhatsApp Call Token</button>
     {% elif apt.token_number and can_wa_walkin %}
       <button type="button" onclick="openWhatsAppModal({eventKey:'WALKIN_TOKEN', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="inline-flex items-center h-8 px-3 rounded-md bg-[#075E54] text-white font-semibold text-xs cursor-pointer">WhatsApp Token Slip</button>
     {% elif can_wa_apt_booked %}

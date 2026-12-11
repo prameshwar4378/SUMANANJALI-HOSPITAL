@@ -14,6 +14,7 @@
     <span class="px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-medium">3. Doctor Office → Done ✓</span>
   </div>
   <div class="flex flex-wrap items-center gap-2">
+    <a href="{% url 'appointments:consultation_list' %}" class="inline-flex items-center rounded-md text-xs font-semibold border border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 h-9 px-3.5">Consultation List</a>
     <a href="{% url 'appointments:appointment_list' %}" class="inline-flex items-center rounded-md text-xs font-medium border border-input bg-background hover:bg-muted h-9 px-3.5">All Appointments</a>
     {% if request.user|has_feature:'appointments.book' %}
       <a href="{% url 'appointments:quick_walkin' %}?next={{ request.path|urlencode }}" data-modal-form data-modal-size="lg" class="inline-flex items-center rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 h-9 px-4 shadow-sm">+ Quick Token (Walk-In)</a>
@@ -110,10 +111,6 @@
                 <a href="{% url 'dental:consult' apt.pk %}" class="px-2 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">EMR</a>
               {% elif apt.billing_unit.code == 'EYE' and request.user|has_feature:'eye.exam' and request.user|can_access_unit:'EYE' %}
                 <a href="{% url 'ophthalmology:exam' apt.pk %}" class="px-2 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Eye Exam</a>
-              {% endif %}
-              {% wa_can_manual 'TOKEN_CALLED' as can_wa_called %}
-              {% if can_wa_called %}
-                <button type="button" onclick="openWhatsAppModal({eventKey:'TOKEN_CALLED', entityType:'APPOINTMENT', entityId:'{{ apt.pk }}'})" class="px-2 py-1 rounded bg-[#075E54] text-white font-semibold text-[11px] cursor-pointer">WA Call</button>
               {% endif %}
               <form method="post" action="{% url 'appointments:appointment_status' apt.pk %}">
                 {% csrf_token %}

@@ -24,6 +24,7 @@ from core.utils import (
     modal_or_page_render,
     modal_or_redirect,
     paginate_queryset,
+    parse_iso_date,
     safe_next_url,
 )
 from patients.models import Patient
@@ -83,12 +84,16 @@ def appointment_list_view(request):
             status__in=Appointment.INACTIVE_SLOT_STATUSES | {Appointment.Status.COMPLETED}
         )
     elif not show_all_dates and date_str:
-        base_qs = base_qs.filter(appointment_date=date_str)
+        parsed_date = parse_iso_date(date_str)
+        if parsed_date:
+            base_qs = base_qs.filter(appointment_date=parsed_date)
+        else:
+            date_str = ""
 
     if unit_code and unit_code != "ALL":
         base_qs = base_qs.filter(billing_unit__code=unit_code)
-    if doctor_id and doctor_id != "ALL":
-        base_qs = base_qs.filter(doctor_id=doctor_id)
+    if doctor_id and doctor_id != "ALL" and doctor_id.isdigit():
+        base_qs = base_qs.filter(doctor_id=int(doctor_id))
     if q:
         base_qs = filter_by_search_tokens(
             base_qs,
@@ -188,15 +193,34 @@ def appointment_list_view(request):
     )
 
 
-def _push_consultation_billable_order(apt, actor, custom_fee=None, custom_description=None):
-    """Create a pending consultation BillableOrder using custom fee, doctor fee, or unit tariff."""
-    consult_service = ServiceItem.objects.filter(
-        billing_unit=apt.billing_unit,
-        category=ServiceItem.Category.CONSULTATION,
-        is_active=True,
-    ).first()
+def _push_consultation_billable_order(
+    apt,
+    actor,
+    *,
+    selected_service=None,
+    custom_fee=None,
+    custom_description=None,
+    respect_empty_service=False,
+):
+    """Create a pending consultation BillableOrder from selected service, custom fee, doctor fee, or unit tariff."""
+    if selected_service is not None:
+        consult_service = selected_service
+    elif respect_empty_service:
+        consult_service = None
+    else:
+        consult_service = (
+            ServiceItem.objects.filter(
+                billing_unit=apt.billing_unit,
+                category=ServiceItem.Category.CONSULTATION,
+                is_active=True,
+            )
+            .order_by("id")
+            .first()
+        )
     if custom_fee is not None:
         fee = max(Decimal("0.00"), Decimal(custom_fee))
+    elif selected_service is not None:
+        fee = max(Decimal("0.00"), Decimal(consult_service.default_price or "0"))
     else:
         doc_fee = apt.doctor.consultation_fee or Decimal("0.00")
         fee = doc_fee if doc_fee > Decimal("0.00") else (
@@ -265,6 +289,7 @@ def _attach_appointment_quick_add(
     *,
     unit_field="billing_unit",
     doctor_field="doctor",
+    service_field="consult_service",
     unit_selector="#id_billing_unit",
     include_patient=False,
 ):
@@ -282,6 +307,14 @@ def _attach_appointment_quick_add(
             f"{reverse('accounts:staff_create')}?inline=1&doctor=1",
             "Add New Consulting Doctor",
             size="xl",
+            unit_selector=unit_selector,
+        )
+    if service_field and service_field in form.fields and user.has_feature("billing.services"):
+        attach_quick_add(
+            form.fields[service_field],
+            f"{reverse('billing:service_create')}?inline=1&category=CONSULTATION",
+            "Add New OPD / Catalog Service",
+            size="md",
             unit_selector=unit_selector,
         )
     if include_patient and "patient" in form.fields and user.has_feature("patients.manage"):
@@ -366,8 +399,10 @@ def appointment_book_view(request):
                     consult_order = _push_consultation_billable_order(
                         apt,
                         request.user,
+                        selected_service=form.cleaned_data.get("consult_service"),
                         custom_fee=form.cleaned_data.get("consult_fee"),
                         custom_description=form.cleaned_data.get("consult_description"),
+                        respect_empty_service=("consult_service" in request.POST),
                     )
                     if consult_order and want_consult_invoice:
                         created_inv = _create_consult_invoice_from_order(request, apt, consult_order)
@@ -452,6 +487,13 @@ def appointment_reschedule_view(request, pk):
                 old_apt.status = Appointment.Status.RESCHEDULED
                 old_apt.cancellation_reason = reason[:255]
                 old_apt.save(update_fields=["status", "cancellation_reason", "updated_at"])
+
+                FollowUpPlan.objects.filter(linked_appointment=old_apt).update(linked_appointment=new_apt)
+                CrossReferral.objects.filter(booked_appointment=old_apt).update(booked_appointment=new_apt)
+                BillableOrder.objects.filter(
+                    appointment=old_apt,
+                    status=BillableOrder.Status.PENDING,
+                ).update(appointment=new_apt)
 
                 log_audit(
                     request,
@@ -769,17 +811,33 @@ def appointment_status_view(request, pk):
             apt.completed_at = now
             apt.save(update_fields=["status", "completed_at", "updated_at"])
             FollowUpPlan.objects.filter(linked_appointment=apt).update(status=FollowUpPlan.Status.COMPLETED)
+            CrossReferral.objects.filter(booked_appointment=apt).update(status=CrossReferral.Status.COMPLETED)
             messages.success(request, f"Marked {apt.appointment_no} as Completed.")
         elif action == "NO_SHOW":
             apt.status = Appointment.Status.NO_SHOW
             if reason:
                 apt.cancellation_reason = reason
             apt.save(update_fields=["status", "cancellation_reason", "updated_at"])
+            FollowUpPlan.objects.filter(
+                linked_appointment=apt, status=FollowUpPlan.Status.BOOKED
+            ).update(status=FollowUpPlan.Status.PENDING, linked_appointment=None)
+            CrossReferral.objects.filter(
+                booked_appointment=apt, status=CrossReferral.Status.BOOKED
+            ).update(status=CrossReferral.Status.PENDING, booked_appointment=None)
             messages.warning(request, f"Marked {apt.appointment_no} as No-Show.")
         elif action == "CANCEL":
             apt.status = Appointment.Status.CANCELLED
             apt.cancellation_reason = reason or "Cancelled"
             apt.save(update_fields=["status", "cancellation_reason", "updated_at"])
+            FollowUpPlan.objects.filter(
+                linked_appointment=apt, status=FollowUpPlan.Status.BOOKED
+            ).update(status=FollowUpPlan.Status.PENDING, linked_appointment=None)
+            CrossReferral.objects.filter(
+                booked_appointment=apt, status=CrossReferral.Status.BOOKED
+            ).update(status=CrossReferral.Status.PENDING, booked_appointment=None)
+            BillableOrder.objects.filter(
+                appointment=apt, status=BillableOrder.Status.PENDING
+            ).update(status=BillableOrder.Status.CANCELLED)
             messages.info(request, f"Cancelled {apt.appointment_no}.")
 
         log_audit(request, f"APPOINTMENT_{action}", apt, f"{apt.appointment_no} -> {apt.status}" + (f" ({reason})" if reason else ""))
@@ -787,8 +845,6 @@ def appointment_status_view(request, pk):
     from notifications.services import trigger_auto_notification
     if action == "CHECK_IN":
         trigger_auto_notification("WALKIN_TOKEN", obj=apt, user=request.user)
-    elif action == "CALL":
-        trigger_auto_notification("TOKEN_CALLED", obj=apt, user=request.user)
     elif action == "COMPLETE":
         trigger_auto_notification("APPOINTMENT_COMPLETED", obj=apt, user=request.user)
     next_url = request.POST.get("next") or ""
@@ -1178,8 +1234,10 @@ def quick_walkin_view(request):
                     consult_order = _push_consultation_billable_order(
                         apt,
                         request.user,
+                        selected_service=form.cleaned_data.get("consult_service"),
                         custom_fee=form.cleaned_data.get("consult_fee"),
                         custom_description=form.cleaned_data.get("consult_description"),
+                        respect_empty_service=("consult_service" in request.POST),
                     )
                     if consult_order and want_consult_invoice:
                         created_inv = _create_consult_invoice_from_order(request, apt, consult_order)
@@ -1279,6 +1337,123 @@ def token_queue_view(request):
 
 
 @feature_required("appointments.view", "appointments.book", "dental.queue", "dental.clinical", "eye.queue", "eye.optometry", "eye.exam")
+def consultation_list_view(request):
+    """Cross-date list of all patients currently in consultation or completed clinical visits."""
+    from patients.views import _enrich_appointment_clinical_context
+
+    today = timezone.localdate()
+    user = request.user
+    accessible_units = user.accessible_billing_units().filter(is_clinical=True)
+
+    stage = (request.GET.get("stage") or "IN_CONSULT").strip().upper()
+    if stage not in {"IN_CONSULT", "WAITING", "COMPLETED", "ALL"}:
+        stage = "IN_CONSULT"
+    unit_code = (request.GET.get("unit") or "ALL").strip()
+    doctor_id = (request.GET.get("doctor") or "ALL").strip()
+    date_str = (request.GET.get("date") or "").strip()
+    q = (request.GET.get("q") or "").strip()
+
+    base_qs = Appointment.objects.filter(billing_unit__in=accessible_units).exclude(
+        status__in=Appointment.INACTIVE_SLOT_STATUSES
+    )
+    if date_str:
+        parsed_date = parse_iso_date(date_str)
+        if parsed_date:
+            base_qs = base_qs.filter(appointment_date=parsed_date)
+        else:
+            date_str = ""
+    if unit_code and unit_code != "ALL":
+        base_qs = base_qs.filter(billing_unit__code=unit_code)
+    if doctor_id and doctor_id != "ALL" and doctor_id.isdigit():
+        base_qs = base_qs.filter(doctor_id=int(doctor_id))
+    if q:
+        base_qs = filter_by_search_tokens(
+            base_qs,
+            q,
+            (
+                "appointment_no",
+                "token_number",
+                "patient__uhid",
+                "patient__full_name",
+                "patient__phone",
+                "chief_reason",
+                "dental_consultation__chief_complaint",
+                "dental_consultation__diagnosis",
+                "eye_exam__chief_complaint",
+                "eye_exam__diagnosis",
+            ),
+        )
+
+    in_consult_statuses = Appointment.IN_CARE_STATUSES
+    waiting_statuses = Appointment.WAITING_STATUSES
+
+    in_consult_count = base_qs.filter(status__in=in_consult_statuses).count()
+    waiting_count = base_qs.filter(status__in=waiting_statuses).count()
+    completed_count = base_qs.filter(status=Appointment.Status.COMPLETED).count()
+    all_count = base_qs.count()
+
+    qs = base_qs
+    if stage == "IN_CONSULT":
+        qs = qs.filter(status__in=in_consult_statuses)
+    elif stage == "WAITING":
+        qs = qs.filter(status__in=waiting_statuses)
+    elif stage == "COMPLETED":
+        qs = qs.filter(status=Appointment.Status.COMPLETED)
+
+    qs = (
+        qs.select_related(
+            "patient",
+            "patient__medical_profile",
+            "billing_unit",
+            "doctor",
+            "dental_consultation",
+            "optometry_workup",
+            "eye_exam",
+        )
+        .prefetch_related("patient__allergies")
+        .order_by("-appointment_date", "-consult_started_at", "-updated_at", "-created_at")
+    )
+    page_obj, page_size = paginate_queryset(request, qs, default_size=25)
+
+    can_view_dental = user.has_any_feature("dental.queue", "dental.clinical") and user.can_access_unit(BillingUnit.Code.DENTAL)
+    can_view_eye = user.has_any_feature("eye.queue", "eye.optometry", "eye.exam", "eye.surgery") and user.can_access_unit(BillingUnit.Code.EYE)
+    for apt in page_obj:
+        _enrich_appointment_clinical_context(apt, user, can_view_dental, can_view_eye)
+        dc = getattr(apt, "dental_consultation", None)
+        ee = getattr(apt, "eye_exam", None)
+        apt.clinical_complaint = (
+            (dc.chief_complaint if dc and dc.chief_complaint else "")
+            or (ee.chief_complaint if ee and ee.chief_complaint else "")
+            or apt.chief_reason
+            or ""
+        )
+        apt.is_prev_day_open = apt.appointment_date < today and apt.status != Appointment.Status.COMPLETED
+
+    return render(
+        request,
+        "appointments/consultation_list.html",
+        {
+            "today": today,
+            "page_obj": page_obj,
+            "page_size": page_size,
+            "stage": stage,
+            "unit_filter": unit_code,
+            "doctor_filter": doctor_id,
+            "date_filter": date_str,
+            "q": q,
+            "clinical_units": accessible_units,
+            "doctors": get_clinical_doctors_queryset(user=user),
+            "counts": {
+                "in_consult": in_consult_count,
+                "waiting": waiting_count,
+                "completed": completed_count,
+                "all": all_count,
+            },
+        },
+    )
+
+
+@feature_required("appointments.view", "appointments.book", "dental.queue", "dental.clinical", "eye.queue", "eye.optometry", "eye.exam")
 @require_POST
 def call_next_token_view(request, unit_id):
     """Call the earliest waiting patient token for a hospital unit."""
@@ -1316,8 +1491,6 @@ def call_next_token_view(request, unit_id):
             next_apt,
             f"Called Token {next_apt.token_number} — {next_apt.patient.full_name} ({unit.name})",
         )
-    from notifications.services import trigger_auto_notification
-    trigger_auto_notification("TOKEN_CALLED", obj=next_apt, user=request.user)
     messages.success(
         request,
         f"Now Calling Token {next_apt.token_number} — {next_apt.patient.full_name} to {next_apt.doctor.display_name}.",

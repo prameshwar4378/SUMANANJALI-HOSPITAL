@@ -46,7 +46,7 @@
       </thead>
       <tbody class="divide-y divide-border">
         {% for apt in page_obj %}
-        <tr {% if not apt.optometry_workup and request.user|has_feature:'eye.optometry' %}data-row-href="{% url 'ophthalmology:optometry' apt.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors {% if apt.status == 'CALLED' or apt.status == 'IN_CONSULT' %}bg-primary/5{% endif %}"{% elif request.user|has_feature:'eye.exam' %}data-row-href="{% url 'ophthalmology:exam' apt.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors {% if apt.status == 'CALLED' or apt.status == 'IN_CONSULT' %}bg-primary/5{% endif %}"{% elif request.user|has_feature:'eye.optometry' %}data-row-href="{% url 'ophthalmology:optometry' apt.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors"{% else %}class="hover:bg-muted/50"{% endif %}>
+        <tr {% if not apt.optometry_workup and apt.status != 'IN_CONSULT' and apt.status != 'COMPLETED' and request.user|has_feature:'eye.optometry' %}data-row-href="{% url 'ophthalmology:optometry' apt.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors {% if apt.status == 'CALLED' or apt.status == 'IN_CONSULT' %}bg-primary/5{% endif %}"{% elif request.user|has_feature:'eye.exam' %}data-row-href="{% url 'ophthalmology:exam' apt.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors {% if apt.status == 'CALLED' or apt.status == 'IN_CONSULT' %}bg-primary/5{% endif %}"{% elif request.user|has_feature:'eye.optometry' %}data-row-href="{% url 'ophthalmology:optometry' apt.pk %}" tabindex="0" class="group cursor-pointer hover:bg-muted/60 transition-colors"{% else %}class="hover:bg-muted/50"{% endif %}>
           <td class="py-3 px-4 font-mono font-bold">{{ apt.token_number|default:"Walk-in" }}</td>
           <td class="py-3 px-4">{{ apt.slot_time|time:"h:i A"|default:"—" }}</td>
           <td class="py-3 px-4">
@@ -70,7 +70,7 @@
           </td>
           <td class="py-3 px-4"><span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ apt.status|status_badge_classes }}">{{ apt.get_status_display }}</span></td>
           <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-            {% if not apt.optometry_workup %}
+            {% if not apt.optometry_workup and apt.status != 'IN_CONSULT' and apt.status != 'COMPLETED' %}
               {% if request.user|has_feature:'eye.optometry' or request.user|has_feature:'eye.exam' %}
                 <a href="{% url 'ophthalmology:optometry' apt.pk %}" class="px-2.5 py-1 rounded bg-sky-600 text-white font-semibold text-[11px]">Start Optometry →</a>
               {% endif %}

@@ -242,7 +242,7 @@
       removeFlyout();
       removeTooltip();
       if (isDesktop()) {
-        this.closeMobile && SidebarController.closeMobile();
+        SidebarController.closeMobile();
       }
     });
   });

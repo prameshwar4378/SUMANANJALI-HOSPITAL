@@ -28,6 +28,11 @@ class InvoiceAdmin(admin.ModelAdmin):
     search_fields = ("invoice_number", "patient__uhid", "patient__full_name")
     inlines = [InvoiceItemInline, PaymentInline]
 
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        if form.instance and form.instance.pk:
+            form.instance.recalculate_totals()
+
 
 @admin.register(ServiceItem)
 class ServiceItemAdmin(admin.ModelAdmin):

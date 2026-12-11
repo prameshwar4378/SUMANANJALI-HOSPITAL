@@ -81,12 +81,12 @@
           <td class="py-3.5 px-4 font-semibold col-name">{{ s.display_name }}{% if s.qualification %}<div class="text-[11px] font-normal text-muted-foreground">{{ s.qualification }}</div>{% endif %}</td>
           <td class="py-3.5 px-4 font-mono text-xs col-username">{{ s.username }}</td>
           <td class="py-3.5 px-4 col-role">
-            <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold {% if s.is_full_developer %}bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30{% else %}bg-blue-500/10 text-blue-600 border border-blue-500/20{% endif %}">
+            <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold {% if s.is_full_admin %}bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30{% else %}bg-blue-500/10 text-blue-600 border border-blue-500/20{% endif %}">
               {{ s.get_role_display }}
             </span>
           </td>
           <td class="py-3.5 px-4 text-xs col-units">
-            {% if s.is_full_developer %}
+            {% if s.is_full_admin %}
               <span class="font-semibold text-purple-600">All Units</span>
             {% else %}
               {% for u in s.assigned_units.all %}
@@ -95,8 +95,8 @@
             {% endif %}
           </td>
           <td class="py-3.5 px-4 text-xs font-mono col-features">
-            {% if s.is_full_developer %}
-              <span class="font-bold text-purple-600">Full Developer</span>
+            {% if s.is_full_admin %}
+              <span class="font-bold text-purple-600">Full Admin</span>
             {% else %}
               {{ s.active_feature_set|length }} features{% if s.override_role_features %} <span class="text-[10px] text-amber-600 font-sans">(Custom)</span>{% endif %}
             {% endif %}

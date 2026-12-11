@@ -16,7 +16,7 @@ class HospitalPasswordChangeForm(TailwindStyledFormMixin, PasswordChangeForm):
 
 
 class DynamicRoleForm(StyledModelForm):
-    """Developer form to create/edit custom reusable role templates."""
+    """Admin form to create/edit custom reusable role templates."""
 
     default_units = forms.ModelMultipleChoiceField(
         queryset=BillingUnit.objects.filter(is_active=True),
@@ -72,11 +72,13 @@ class _BaseUserAccessForm(StyledModelForm):
         self.fields["custom_role"].queryset = DynamicRole.objects.filter(is_active=True)
         self.fields["custom_role"].required = False
 
-        # Non-developer user managers can only assign units & roles within their own unit scope
-        if self.acting_user and not self.acting_user.is_full_developer:
+        # Non-master admin user managers can only assign units & roles within their own unit scope
+        if self.acting_user and not self.acting_user.is_full_admin:
             self.fields["assigned_units"].queryset = self.acting_user.accessible_billing_units()
             if "is_developer" in self.fields:
                 self.fields.pop("is_developer")
+        elif "is_developer" in self.fields:
+            self.fields["is_developer"].label = "Master Admin Access"
 
         if self.is_bound:
             self.selected_features = set(self._get_posted_features())
@@ -103,8 +105,8 @@ class _BaseUserAccessForm(StyledModelForm):
         valid_keys = set(ALL_FEATURE_KEYS)
         posted_features = [f for f in self._get_posted_features() if f in valid_keys]
 
-        # Prevent privilege escalation by non-developers
-        if self.acting_user and not self.acting_user.is_full_developer:
+        # Prevent privilege escalation by non-master admins
+        if self.acting_user and not self.acting_user.is_full_admin:
             allowed_by_actor = self.acting_user.active_feature_set()
             posted_features = [f for f in posted_features if f in allowed_by_actor]
 

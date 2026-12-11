@@ -59,7 +59,11 @@ class DentalTreatmentPlanForm(StyledModelForm):
             "total_sittings",
             "notes",
         ]
-        widgets = {"notes": forms.Textarea(attrs={"rows": 2})}
+        widgets = {
+            "notes": forms.Textarea(attrs={"rows": 2}),
+            "total_sittings": forms.NumberInput(attrs={"min": 1}),
+            "estimated_cost": forms.NumberInput(attrs={"min": 0, "step": "0.01"}),
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -68,6 +72,12 @@ class DentalTreatmentPlanForm(StyledModelForm):
             billing_unit__code=BillingUnit.Code.DENTAL,
         )
         self.fields["service_item"].required = False
+
+    def clean_total_sittings(self):
+        val = self.cleaned_data.get("total_sittings")
+        if val is None or val < 1:
+            raise forms.ValidationError("Total sittings must be at least 1.")
+        return val
 
 
 class DentalTreatmentPlanUpdateForm(StyledModelForm):
@@ -82,7 +92,11 @@ class DentalTreatmentPlanUpdateForm(StyledModelForm):
             "total_sittings",
             "notes",
         ]
-        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
+        widgets = {
+            "notes": forms.Textarea(attrs={"rows": 3}),
+            "total_sittings": forms.NumberInput(attrs={"min": 1}),
+            "estimated_cost": forms.NumberInput(attrs={"min": 0, "step": "0.01"}),
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -92,12 +106,27 @@ class DentalTreatmentPlanUpdateForm(StyledModelForm):
         )
         self.fields["service_item"].required = False
 
+    def clean_total_sittings(self):
+        val = self.cleaned_data.get("total_sittings")
+        if val is None or val < 1:
+            raise forms.ValidationError("Total sittings must be at least 1.")
+        return val
+
 
 class DentalTreatmentSittingForm(StyledModelForm):
     class Meta:
         model = DentalTreatmentSitting
         fields = ["sitting_number", "sitting_date", "stage_notes", "is_completed"]
-        widgets = {"sitting_date": forms.DateInput(attrs={"type": "date"})}
+        widgets = {
+            "sitting_date": forms.DateInput(attrs={"type": "date"}),
+            "sitting_number": forms.NumberInput(attrs={"min": 1}),
+        }
+
+    def clean_sitting_number(self):
+        val = self.cleaned_data.get("sitting_number")
+        if val is None or val < 1:
+            raise forms.ValidationError("Sitting number must be at least 1.")
+        return val
 
 
 class DentalLabOrderForm(StyledModelForm):

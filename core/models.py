@@ -212,16 +212,31 @@ class BillingUnit(TimeStampedModel):
     @transaction.atomic
     def allocate_token_number(cls, unit_id: int, target_date=None) -> str:
         """Atomically generate a daily resetting OPD queue token for a unit."""
-        target_date = target_date or timezone.localdate()
+        today = timezone.localdate()
+        target_date = target_date or today
         unit = cls.objects.select_for_update().get(pk=unit_id)
-        if unit.last_token_date != target_date:
-            seq = 1
-            unit.last_token_date = target_date
-        else:
-            seq = unit.last_token_seq + 1
-        unit.last_token_seq = seq
-        unit.save(update_fields=["last_token_date", "last_token_seq", "updated_at"])
-        return f"{unit.token_prefix}-{seq:02d}"
+        if target_date == today:
+            if unit.last_token_date != today:
+                seq = 1
+                unit.last_token_date = today
+            else:
+                seq = unit.last_token_seq + 1
+            unit.last_token_seq = seq
+            unit.save(update_fields=["last_token_date", "last_token_seq", "updated_at"])
+            return f"{unit.token_prefix}-{seq:02d}"
+
+        from appointments.models import Appointment
+        existing_tokens = (
+            Appointment.objects.filter(billing_unit_id=unit_id, appointment_date=target_date)
+            .exclude(token_number="")
+            .values_list("token_number", flat=True)
+        )
+        max_seq = 0
+        for tok in existing_tokens:
+            tail = (tok or "").rsplit("-", 1)[-1]
+            if tail.isdigit():
+                max_seq = max(max_seq, int(tail))
+        return f"{unit.token_prefix}-{max_seq + 1:02d}"
 
 
 class AuditLog(models.Model):

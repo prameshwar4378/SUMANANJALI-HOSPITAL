@@ -119,11 +119,20 @@
       qrBox.classList.add('hidden');
       offBox.classList.add('hidden');
 
+      const unlinkBtn = document.getElementById('waUnlinkSwitchBtn');
+      if (unlinkBtn) {
+        const hasLinkedDevice = status === 'READY' || (Boolean(data.hasSavedSession) && status !== 'QR_READY' && status !== 'OFFLINE' && status !== 'AUTH_ERROR');
+        unlinkBtn.classList.toggle('hidden', !hasLinkedDevice);
+      }
+
       if (status === 'READY') {
         connBox.classList.remove('hidden');
         document.getElementById('waConnectedAccountName').textContent = data.connectedName || 'WhatsApp Connected';
         document.getElementById('waConnectedPhone').textContent = data.connectedPhone || '';
-        banner.innerHTML = `<span class="font-bold text-emerald-600">Connected &amp; Active</span> — ${data.connectedName || 'WhatsApp'} (${data.connectedPhone || ''})`;
+        banner.replaceChildren(
+          Object.assign(document.createElement('span'), { className: 'font-bold text-emerald-600', textContent: 'Connected & Active' }),
+          document.createTextNode(` — ${data.connectedName || 'WhatsApp'} (${data.connectedPhone || ''})`)
+        );
       } else if (status === 'QR_READY') {
         qrBox.classList.remove('hidden');
         qrImg.src = data.qrDataUrl || ("{% url 'notifications:bridge_qr_image' %}?t=" + Date.now());
@@ -132,17 +141,26 @@
         offBox.classList.remove('hidden');
         document.getElementById('waOfflineTitle').textContent = status === 'AUTHENTICATING' ? 'Authenticating WhatsApp Session...' : 'Bridge Initializing...';
         document.getElementById('waOfflineHint').textContent = data.loadingMessage || 'Connecting to WhatsApp Web and preparing QR code...';
-        banner.innerHTML = `<span class="font-bold text-blue-600">${status}</span> — ${data.loadingMessage || 'Preparing WhatsApp Web session...'}`;
+        banner.replaceChildren(
+          Object.assign(document.createElement('span'), { className: 'font-bold text-blue-600', textContent: status }),
+          document.createTextNode(` — ${data.loadingMessage || 'Preparing WhatsApp Web session...'}`)
+        );
       } else if (status === 'DISCONNECTED') {
         offBox.classList.remove('hidden');
         document.getElementById('waOfflineTitle').textContent = 'WhatsApp Engine Disconnected';
-        document.getElementById('waOfflineHint').textContent = (data.error || 'Connection interrupted.') + ' Click Restart Bridge or Unlink / Switch Account for a fresh QR code.';
-        banner.innerHTML = `<span class="font-bold text-rose-600">DISCONNECTED</span> — ${data.error || 'Click Restart Bridge to reconnect.'}`;
+        document.getElementById('waOfflineHint').textContent = (data.error || 'Connection interrupted.') + (data.hasSavedSession ? ' Click Restart Bridge or Unlink / Switch Account for a fresh QR code.' : ' Click Restart Bridge to reconnect.');
+        banner.replaceChildren(
+          Object.assign(document.createElement('span'), { className: 'font-bold text-rose-600', textContent: 'DISCONNECTED' }),
+          document.createTextNode(` — ${data.error || 'Click Restart Bridge to reconnect.'}`)
+        );
       } else {
         offBox.classList.remove('hidden');
         document.getElementById('waOfflineTitle').textContent = status === 'AUTH_ERROR' ? 'Bridge Auth Token Mismatch' : 'Local WhatsApp Bridge Is Not Running';
         document.getElementById('waOfflineHint').textContent = data.error || 'Launch start_whatsapp_bridge.bat in your Sumanajali Hospital folder, then click Refresh Status.';
-        banner.innerHTML = `<span class="font-bold text-rose-600">${status}</span> — ${data.error || 'Launch start_whatsapp_bridge.bat on this PC/server.'}`;
+        banner.replaceChildren(
+          Object.assign(document.createElement('span'), { className: 'font-bold text-rose-600', textContent: status }),
+          document.createTextNode(` — ${data.error || 'Launch start_whatsapp_bridge.bat on this PC/server.'}`)
+        );
       }
 
       const topDot = document.getElementById('topbarWaDot');

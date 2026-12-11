@@ -57,7 +57,7 @@
             <span class="text-[11px] font-semibold text-muted-foreground shrink-0">mos</span>
           </div>
         </div>
-        <p class="text-[11px] text-muted-foreground">Auto-calculated from Date of Birth (read-only).</p>
+        <p class="text-[11px] text-muted-foreground">Auto-calculated when Date of Birth is entered, or type Age in years directly if DOB is unknown.</p>
         {% if form.age_years.errors %}
           <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ form.age_years.errors|join:", " }}</p>
         {% endif %}
@@ -242,6 +242,8 @@
   function syncFromDob(clearOnEmpty) {
     const val = (dobInput.value || '').trim();
     if (!val) {
+      yrsInput.readOnly = false;
+      yrsInput.removeAttribute('tabindex');
       if (clearOnEmpty) {
         yrsInput.value = '';
         mosInput.value = '';
@@ -249,6 +251,8 @@
       updatePreviewText(yrsInput.value, mosInput.value, false, false);
       return;
     }
+    yrsInput.readOnly = true;
+    yrsInput.setAttribute('tabindex', '-1');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
     const [by, bm, bd] = val.split('-').map(Number);
     const now = new Date();

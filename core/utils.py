@@ -1,9 +1,21 @@
+from datetime import date
 from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from .models import AuditLog
+
+
+def parse_iso_date(raw_val, fallback=None):
+    """Safely parse YYYY-MM-DD query strings without crashing on malformed parameters."""
+    text = (raw_val or "").strip()
+    if not text:
+        return fallback
+    try:
+        return date.fromisoformat(text)
+    except (TypeError, ValueError):
+        return fallback
 
 
 ALLOWED_PAGE_SIZES = (10, 25, 50, 100)

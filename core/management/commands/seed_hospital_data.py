@@ -51,10 +51,10 @@ class Command(BaseCommand):
 
         staff_specs = [
             {
-                "username": "developer",
-                "first_name": "Platform",
-                "last_name": "Developer",
-                "job_title": "SaaS Developer / Master Control",
+                "username": "admin",
+                "first_name": "Hospital",
+                "last_name": "Admin",
+                "job_title": "Master Admin",
                 "is_developer": True,
                 "is_staff": True,
                 "is_superuser": True,

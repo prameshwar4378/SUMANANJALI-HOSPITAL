@@ -7,6 +7,7 @@ urlpatterns = [
     path("", views.appointment_list_view, name="appointment_list"),
     path("token-queue/", views.token_queue_view, name="token_queue"),
     path("token-queue/<int:unit_id>/call-next/", views.call_next_token_view, name="call_next_token"),
+    path("consultations/", views.consultation_list_view, name="consultation_list"),
     path("quick-token/", views.quick_walkin_view, name="quick_walkin"),
     path("book/", views.appointment_book_view, name="appointment_book"),
     path("<int:pk>/detail/", views.appointment_detail_view, name="appointment_detail"),

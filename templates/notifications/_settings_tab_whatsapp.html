@@ -84,7 +84,7 @@
               {% if health.status == 'INITIALIZING' or health.status == 'AUTHENTICATING' %}
                 {{ health.loadingMessage|default:"Loading WhatsApp Web session and generating QR code..." }}
               {% elif health.status == 'DISCONNECTED' %}
-                {{ health.error|default:"Connection was interrupted." }} Click <strong>Restart Bridge</strong> (or <strong>Unlink / Switch Account</strong> to force a fresh QR code).
+                {{ health.error|default:"Connection was interrupted." }} Click <strong>Restart Bridge</strong>{% if health.hasSavedSession %} (or <strong>Unlink / Switch Account</strong> to force a fresh QR code){% endif %}.
               {% else %}
                 Double-click <code class="px-1.5 py-0.5 rounded bg-muted font-mono text-foreground">start_whatsapp_bridge.bat</code> in your Sumanajali Hospital folder, then click <strong>Refresh Status</strong>.
               {% endif %}
@@ -96,7 +96,7 @@
           <button type="button" onclick="triggerBridgeLifecycle('restart')" class="h-8 px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer">
             Restart Bridge
           </button>
-          <button type="button" onclick="openUnlinkConfirmModal()" class="h-8 px-3 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer">
+          <button type="button" id="waUnlinkSwitchBtn" onclick="openUnlinkConfirmModal()" class="h-8 px-3 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer {% if health.status == 'QR_READY' or health.status == 'OFFLINE' or health.status == 'AUTH_ERROR' %}hidden{% elif health.status != 'READY' and not health.hasSavedSession %}hidden{% endif %}">
             Unlink / Switch Account
           </button>
         </div>

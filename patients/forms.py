@@ -33,9 +33,6 @@ class PatientRegistrationForm(StyledModelForm):
                     "min": 0,
                     "max": 130,
                     "placeholder": "Years",
-                    "readonly": True,
-                    "tabindex": "-1",
-                    "class": "read-only:bg-muted/60 read-only:cursor-not-allowed read-only:focus-visible:ring-0",
                 }
             ),
             "age_months": forms.NumberInput(
@@ -62,6 +59,12 @@ class PatientRegistrationForm(StyledModelForm):
         if dob and dob > timezone.localdate():
             raise forms.ValidationError("Date of birth cannot be in the future.")
         return dob
+
+    def clean_age_years(self):
+        yrs = self.cleaned_data.get("age_years")
+        if yrs is not None and (yrs < 0 or yrs > 130):
+            raise forms.ValidationError("Age in years must be between 0 and 130.")
+        return yrs
 
     def clean_age_months(self):
         months = self.cleaned_data.get("age_months")

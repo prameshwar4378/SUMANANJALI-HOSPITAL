@@ -22,7 +22,11 @@
         {% endwith %}
         <div>
           <h1 class="text-lg font-extrabold uppercase text-[#28375C]">{{ rx.source_unit.billing_title }}</h1>
-          <div class="text-xs text-gray-600">{{ rx.source_unit.address|default:hospital_settings.address }} • {{ rx.source_unit.phone|default:hospital_settings.phone }}</div>
+          {% with addr=rx.source_unit.address|default:hospital_settings.address ph=rx.source_unit.phone|default:hospital_settings.phone %}
+            {% if addr or ph %}
+              <div class="text-xs text-gray-600">{% if addr %}{{ addr }}{% endif %}{% if addr and ph %} • {% endif %}{% if ph %}{{ ph }}{% endif %}</div>
+            {% endif %}
+          {% endwith %}
         </div>
       </div>
       <div class="text-right text-xs">
@@ -33,7 +37,7 @@
     <div class="grid grid-cols-2 gap-2 text-xs bg-gray-50 p-3 rounded border border-gray-200">
       <div><strong>Patient:</strong> {{ rx.patient.full_name }} ({{ rx.patient.uhid }})</div>
       <div><strong>Age/Gender:</strong> {{ rx.patient.display_age }} / {{ rx.patient.get_gender_display }}</div>
-      <div><strong>Doctor:</strong> {{ rx.prescribed_by.display_name }} ({{ rx.prescribed_by.qualification }})</div>
+      <div><strong>Doctor:</strong> {{ rx.prescribed_by.display_name }}{% if rx.prescribed_by.qualification %} ({{ rx.prescribed_by.qualification }}){% endif %}</div>
       <div><strong>Reg No:</strong> {{ rx.prescribed_by.registration_number|default:"—" }}</div>
     </div>
     {% if rx.patient.active_allergies %}
@@ -44,16 +48,17 @@
     <div class="text-base font-bold">Rx</div>
     <table class="w-full text-xs border-collapse border border-gray-300">
       <thead class="bg-[#28375C] text-white">
-        <tr><th class="py-2 px-3 text-left">#</th><th class="py-2 px-3 text-left">Medicine / Drop</th><th class="py-2 px-3 text-left">Dosage / Site</th><th class="py-2 px-3 text-left">Frequency</th><th class="py-2 px-3 text-left">Duration</th></tr>
+        <tr><th class="py-2 px-3 text-left">#</th><th class="py-2 px-3 text-left">Medicine / Drop</th><th class="py-2 px-3 text-left">Dosage / Site</th><th class="py-2 px-3 text-left">Frequency</th><th class="py-2 px-3 text-left">Duration</th><th class="py-2 px-3 text-left">Instructions</th></tr>
       </thead>
       <tbody>
         {% for it in rx.items.all %}
         <tr>
           <td class="py-2 px-3 border-b">{{ forloop.counter }}</td>
           <td class="py-2 px-3 border-b font-semibold">{{ it.medicine_name }}</td>
-          <td class="py-2 px-3 border-b">{{ it.dosage }} ({{ it.site_or_eye }})</td>
+          <td class="py-2 px-3 border-b">{% if it.dosage %}{{ it.dosage }} {% endif %}({{ it.site_or_eye }})</td>
           <td class="py-2 px-3 border-b font-mono">{{ it.frequency }}</td>
           <td class="py-2 px-3 border-b">{{ it.duration }}</td>
+          <td class="py-2 px-3 border-b">{{ it.instructions|default:"—" }}</td>
         </tr>
         {% endfor %}
       </tbody>

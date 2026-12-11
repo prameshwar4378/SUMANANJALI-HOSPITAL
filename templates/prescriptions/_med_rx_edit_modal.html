@@ -121,12 +121,14 @@
     buildRow(data) {
       const div = document.createElement('div');
       div.className = 'edit-med-row p-2.5 rounded-lg border border-border bg-muted/15 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center';
+      const autoFreq = !data.frequency ? 'data-auto-filled="1"' : '';
+      const autoDur = !data.duration ? 'data-auto-filled="1"' : '';
       div.innerHTML = `
         <input type="text" name="med_name" value="${escVal(data.medicine_name || '')}" required placeholder="Search medicine or type custom *" class="sm:col-span-3 h-8 px-2 rounded border border-input bg-background text-xs" />
         <input type="text" name="med_dosage" value="${escVal(data.dosage || '')}" placeholder="Dosage (500 mg)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
         <input type="text" name="med_site" value="${escVal(data.site_or_eye || '{{ default_site|escapejs }}')}" placeholder="Site / Eye" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs" />
-        <input type="text" name="med_frequency" value="${escVal(data.frequency || '1-0-1')}" placeholder="Freq (1-0-1)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
-        <input type="text" name="med_duration" value="${escVal(data.duration || '5 Days')}" placeholder="5 Days" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
+        <input type="text" name="med_frequency" value="${escVal(data.frequency || '1-0-1')}" ${autoFreq} placeholder="Freq (1-0-1)" class="sm:col-span-2 h-8 px-2 rounded border border-input bg-background text-xs font-mono" />
+        <input type="text" name="med_duration" value="${escVal(data.duration || '5 Days')}" ${autoDur} placeholder="5 Days" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
         <input type="text" name="med_instructions" value="${escVal(data.instructions || '')}" placeholder="Instructions" class="sm:col-span-1 h-8 px-2 rounded border border-input bg-background text-xs" />
         <button type="button" data-remove-med-row class="sm:col-span-1 h-8 px-2 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 font-semibold cursor-pointer" title="Remove row">✕</button>
       `;

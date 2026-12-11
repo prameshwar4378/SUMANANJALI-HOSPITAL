@@ -309,10 +309,13 @@ class WhatsAppBridgeAndMessagingTests(TestCase):
             self.assertTrue(NotificationLog.objects.filter(message_type='WALKIN_TOKEN', status='SENT').exists())
             apt = Appointment.objects.filter(patient=self.patient).latest('id')
 
-            # 3. Call Next Token
+            # 3. Call Next Token (TOKEN_CALLED template removed — calling token should not dispatch WA alert)
             c_resp = self.client.post(reverse('appointments:call_next_token', args=[self.dental_unit.pk]))
             self.assertEqual(c_resp.status_code, 302)
-            self.assertTrue(NotificationLog.objects.filter(message_type='TOKEN_CALLED', status='SENT').exists())
+            apt.refresh_from_db()
+            self.assertEqual(apt.status, Appointment.Status.CALLED)
+            self.assertFalse(MessageTemplate.objects.filter(event_key='TOKEN_CALLED').exists())
+            self.assertFalse(NotificationLog.objects.filter(message_type='TOKEN_CALLED').exists())
 
             # 4. Dental Medicine Prescription + Complete Visit
             rx_resp = self.client.post(reverse('dental:consult', args=[apt.pk]), {
@@ -451,10 +454,10 @@ class WhatsAppBridgeAndMessagingTests(TestCase):
 
     def test_developer_panel_consolidated_navigation_and_tabbed_settings(self):
         dev = User.objects.create_user(
-            username='dev_consolidated',
+            username='admin_consolidated',
             password='pass123',
             first_name='System',
-            last_name='Developer',
+            last_name='Admin',
             is_developer=True,
             is_superuser=True,
         )
@@ -464,7 +467,7 @@ class WhatsAppBridgeAndMessagingTests(TestCase):
         self.assertEqual(dash.status_code, 200)
         mgmt_groups = [g for g in dash.context['sidebar_nav']['groups'] if g['key'] == 'management']
         self.assertEqual(len(mgmt_groups), 1)
-        self.assertEqual(mgmt_groups[0]['label'], 'Developer Panel')
+        self.assertEqual(mgmt_groups[0]['label'], 'Admin Panel')
         labels = [item['label'] for item in mgmt_groups[0]['items']]
         self.assertEqual(labels, ['Reports', 'Users & Roles', 'Settings', 'Activity Logs'])
 
@@ -596,5 +599,115 @@ class WhatsAppBridgeAndMessagingTests(TestCase):
         self.assertEqual(observed[0][1]['message_type'], 'PATIENT_REGISTER')
         self.assertEqual(observed[1][0], 'whatsapp-dispatch-worker')
         self.assertEqual(observed[1][1]['entity_ref'], 'TEST-OK')
+
+    def test_unlink_switch_button_visible_only_when_device_linked(self):
+        """Unlink / Switch Account is hidden in QR_READY/OFFLINE/unlinked states and visible when READY or saved session exists."""
+        self.client.force_login(self.admin)
+        url = f"{reverse('core:settings')}?tab=whatsapp"
+
+        # 1. QR_READY (no linked device yet) -> button must be hidden
+        with patch('urllib.request.urlopen', return_value=_FakeUrlopenResponse(payload={'success': True, 'status': 'QR_READY', 'qrDataUrl': 'data:image/png;base64,iVBORw0KGgo=', 'hasSavedSession': False})):
+            r_qr = self.client.get(url)
+        self.assertEqual(r_qr.status_code, 200)
+        html_qr = r_qr.content.decode('utf-8')
+        self.assertRegex(html_qr, r'id="waUnlinkSwitchBtn"[^>]*class="[^"]*\bhidden\b')
+
+        # 2. OFFLINE -> button must be hidden
+        with patch('urllib.request.urlopen', return_value=_FakeUrlopenResponse(payload={'success': False, 'status': 'OFFLINE', 'hasSavedSession': False})):
+            r_off = self.client.get(url)
+        self.assertEqual(r_off.status_code, 200)
+        self.assertRegex(r_off.content.decode('utf-8'), r'id="waUnlinkSwitchBtn"[^>]*class="[^"]*\bhidden\b')
+
+        # 3. READY (device linked) -> button must be visible (no hidden class on button)
+        with patch('urllib.request.urlopen', return_value=_FakeUrlopenResponse(payload={'success': True, 'status': 'READY', 'connectedPhone': '917776824564', 'hasSavedSession': True})):
+            r_ready = self.client.get(url)
+        self.assertEqual(r_ready.status_code, 200)
+        html_ready = r_ready.content.decode('utf-8')
+        self.assertIn('id="waUnlinkSwitchBtn"', html_ready)
+        self.assertNotRegex(html_ready, r'id="waUnlinkSwitchBtn"[^>]*class="[^"]*\bhidden\b')
+
+        # 4. DISCONNECTED without saved session -> hidden & offline hint omits Unlink mention; with saved session -> visible
+        with patch('urllib.request.urlopen', return_value=_FakeUrlopenResponse(payload={'success': False, 'status': 'DISCONNECTED', 'hasSavedSession': False})):
+            r_disc_unlinked = self.client.get(url)
+        self.assertEqual(r_disc_unlinked.status_code, 200)
+        html_disc_unlinked = r_disc_unlinked.content.decode('utf-8')
+        self.assertRegex(html_disc_unlinked, r'id="waUnlinkSwitchBtn"[^>]*class="[^"]*\bhidden\b')
+        self.assertNotIn('or <strong>Unlink / Switch Account</strong> to force a fresh QR code', html_disc_unlinked)
+
+        with patch('urllib.request.urlopen', return_value=_FakeUrlopenResponse(payload={'success': False, 'status': 'DISCONNECTED', 'hasSavedSession': True})):
+            r_disc_linked = self.client.get(url)
+        self.assertEqual(r_disc_linked.status_code, 200)
+        html_disc_linked = r_disc_linked.content.decode('utf-8')
+        self.assertNotRegex(html_disc_linked, r'id="waUnlinkSwitchBtn"[^>]*class="[^"]*\bhidden\b')
+        self.assertIn('or <strong>Unlink / Switch Account</strong> to force a fresh QR code', html_disc_linked)
+
+    def test_phase1_notifications_medical_history_eye_advice_and_refund_alert(self):
+        """Phase 1 regression: cardiac/other medical notes, EyeClinicalExam advice_plan, and no PAYMENT_RECEIPT alert on REFUND."""
+        from billing.models import InvoiceItem
+        from ophthalmology.models import EyeClinicalExam
+        from patients.models import PatientMedicalProfile
+
+        profile, _ = PatientMedicalProfile.objects.get_or_create(patient=self.patient)
+        profile.has_cardiac_history = True
+        profile.other_conditions = 'Gastric ulcer'
+        profile.save()
+        p_payload = build_event_payload('PATIENT_REGISTER', obj=self.patient)
+        self.assertIn('Cardiac', p_payload['context']['medical_notes'])
+        self.assertIn('Gastric ulcer', p_payload['context']['medical_notes'])
+
+        eye_apt = Appointment.objects.create(
+            patient=self.patient,
+            billing_unit=self.eye_unit,
+            doctor=self.doctor,
+            appointment_date=date.today(),
+            status=Appointment.Status.COMPLETED,
+        )
+        EyeClinicalExam.objects.create(
+            appointment=eye_apt,
+            patient=self.patient,
+            ophthalmologist=self.doctor,
+            chief_complaint='Eye dryness',
+            diagnosis='Dry Eye Syndrome',
+            advice_plan='Use lubricating drops',
+        )
+        e_payload = build_event_payload('APPOINTMENT_COMPLETED', obj=eye_apt)
+        self.assertEqual(e_payload['context']['treatment_summary'], 'Use lubricating drops')
+
+        inv = Invoice.objects.create(
+            patient=self.patient,
+            billing_unit=self.dental_unit,
+            doctor=self.doctor,
+            created_by=self.staff,
+        )
+        InvoiceItem.objects.create(
+            invoice=inv,
+            description='OPD Consult',
+            quantity=1,
+            unit_price=Decimal('500.00'),
+        )
+        inv.recalculate_totals()
+        PaymentTransaction.objects.create(
+            invoice=inv,
+            transaction_type=PaymentTransaction.TransactionType.PAYMENT,
+            payment_mode=PaymentTransaction.PaymentMode.CASH,
+            amount=Decimal('500.00'),
+            received_by=self.staff,
+        )
+
+        self.client.force_login(self.staff)
+        with patch('notifications.services.trigger_auto_notification') as mock_trigger:
+            ref_res = self.client.post(
+                reverse('billing:invoice_detail', args=[inv.pk]),
+                {
+                    'transaction_type': PaymentTransaction.TransactionType.REFUND,
+                    'payment_mode': PaymentTransaction.PaymentMode.CASH,
+                    'amount': '200.00',
+                    'reference_no': 'REF-001',
+                },
+            )
+        self.assertEqual(ref_res.status_code, 302)
+        mock_trigger.assert_not_called()
+        inv.refresh_from_db()
+        self.assertEqual(inv.paid_amount, Decimal('300.00'))
 
 

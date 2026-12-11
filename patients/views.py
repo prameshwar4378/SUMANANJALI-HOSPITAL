@@ -3,7 +3,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Max, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -765,7 +765,8 @@ def dental_sitting_add_view(request, pk, plan_id):
         raise PermissionDenied("You do not have access to the Dental Hospital unit.")
     patient = get_object_or_404(Patient, pk=pk)
     plan = get_object_or_404(DentalTreatmentPlan, pk=plan_id, patient=patient)
-    next_num = (plan.sittings.count() or 0) + 1
+    max_num = plan.sittings.aggregate(m=Max("sitting_number"))["m"] or 0
+    next_num = max_num + 1
     form = DentalTreatmentSittingForm(
         request.POST or None,
         initial={"sitting_number": next_num, "sitting_date": timezone.localdate(), "is_completed": True},
@@ -774,16 +775,17 @@ def dental_sitting_add_view(request, pk, plan_id):
     target_url = safe_next_url(request, f"{reverse('patients:patient_detail', args=[patient.pk])}?tab=tab-dental")
     if request.method == "POST":
         if form.is_valid():
-            sitting = form.save(commit=False)
-            sitting.treatment_plan = plan
-            sitting.performed_by = request.user
-            sitting.save()
-            log_audit(
-                request,
-                "DENTAL_SITTING_LOGGED",
-                sitting,
-                f"Sitting #{sitting.sitting_number} for {plan.procedure_name} ({patient.uhid})",
-            )
+            with transaction.atomic():
+                sitting = form.save(commit=False)
+                sitting.treatment_plan = plan
+                sitting.performed_by = request.user
+                sitting.save()
+                log_audit(
+                    request,
+                    "DENTAL_SITTING_LOGGED",
+                    sitting,
+                    f"Sitting #{sitting.sitting_number} for {plan.procedure_name} ({patient.uhid})",
+                )
             messages.success(
                 request,
                 f"Sitting #{sitting.sitting_number} logged for '{plan.procedure_name}'.",

@@ -89,22 +89,6 @@ DEFAULT_TEMPLATE_SPECS = [
         ),
     },
     {
-        'event_key': 'TOKEN_CALLED',
-        'title': 'OPD Queue Token Call Alert',
-        'description': 'Sent when reception/OPD desk calls a patient token into consultation.',
-        'default_mode': 'inherit',
-        'variables': '{hospital_name}, {unit_title}, {unit_name}, {patient_name}, {uhid}, {token_number}, {doctor_name}, {hospital_phone}',
-        'body': (
-            "🏥 *{unit_title}*\n"
-            "────────────────────────\n"
-            "🔔 *YOUR TURN NOW — TOKEN CALLED*\n\n"
-            "Dear *{patient_name}* ({uhid}),\n"
-            "Token *{token_number}* has now been called for *{doctor_name}* ({unit_name}).\n\n"
-            "Please proceed to the consultation room immediately.\n"
-            "📞 Desk: {hospital_phone}"
-        ),
-    },
-    {
         'event_key': 'APPOINTMENT_COMPLETED',
         'title': 'Consultation Completion Summary',
         'description': 'Sent when Dental OPD, Eye Exam, or appointment visit is marked Completed.',
@@ -359,19 +343,24 @@ def _patient_notes_summary(patient) -> str:
     except Exception:
         pass
     try:
-        mp = getattr(patient, 'medical_profile', None)
+        from patients.models import PatientMedicalProfile
+        mp = (
+            PatientMedicalProfile.objects.filter(patient_id=patient.pk).first()
+            if getattr(patient, 'pk', None)
+            else getattr(patient, 'medical_profile', None)
+        )
         if mp:
             conds = []
             if getattr(mp, 'has_diabetes', False):
                 conds.append('Diabetes')
             if getattr(mp, 'has_hypertension', False):
                 conds.append('Hypertension')
-            if getattr(mp, 'has_cardiac_disease', False):
+            if getattr(mp, 'has_cardiac_history', False):
                 conds.append('Cardiac')
             if getattr(mp, 'has_bleeding_disorder', False):
                 conds.append('Bleeding Disorder')
-            if getattr(mp, 'chronic_conditions_notes', ''):
-                conds.append(mp.chronic_conditions_notes)
+            if getattr(mp, 'other_conditions', ''):
+                conds.append(mp.other_conditions)
             if conds:
                 parts.append(', '.join(conds))
     except Exception:
@@ -446,7 +435,7 @@ def build_event_payload(event_key: str, obj=None, extra: dict = None) -> dict:
             'medical_notes': _patient_notes_summary(patient),
         })
 
-    elif event_key in ('APPOINTMENT_BOOKED', 'WALKIN_TOKEN', 'TOKEN_CALLED', 'APPOINTMENT_COMPLETED') and obj is not None:
+    elif event_key in ('APPOINTMENT_BOOKED', 'WALKIN_TOKEN', 'APPOINTMENT_COMPLETED') and obj is not None:
         apt = obj
         unit = apt.billing_unit
         patient = apt.patient
@@ -475,7 +464,7 @@ def build_event_payload(event_key: str, obj=None, extra: dict = None) -> dict:
                         ee = EyeClinicalExam.objects.filter(appointment=apt).first()
                         if ee:
                             diag_text = getattr(ee, 'diagnosis', '') or ''
-                            treat_text = treat_text or getattr(ee, 'advice', '') or getattr(ee, 'treatment_plan', '') or getattr(ee, 'chief_complaint', '') or ''
+                            treat_text = treat_text or getattr(ee, 'advice_plan', '') or getattr(ee, 'chief_complaint', '') or ''
                 except Exception:
                     pass
             if not follow_up_date:

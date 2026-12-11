@@ -22,6 +22,7 @@ from core.utils import (
     modal_or_page_render,
     modal_or_redirect,
     paginate_queryset,
+    parse_iso_date,
     safe_next_url,
 )
 from prescriptions.forms import CrossReferralForm
@@ -64,15 +65,21 @@ def _require_dental_unit(user):
 def dental_queue_view(request):
     _require_dental_unit(request.user)
     today = timezone.localdate()
-    date_str = request.GET.get("date", today.isoformat())
+    if "date" in request.GET:
+        raw_date = (request.GET.get("date") or "").strip()
+        date_obj = parse_iso_date(raw_date)
+        date_str = date_obj.isoformat() if date_obj else ""
+    else:
+        date_obj = today
+        date_str = today.isoformat()
     q = (request.GET.get("q") or "").strip()
 
     qs = Appointment.objects.filter(
         billing_unit__code=BillingUnit.Code.DENTAL,
     ).select_related("patient", "doctor", "patient__medical_profile").prefetch_related("patient__allergies")
 
-    if date_str:
-        qs = qs.filter(appointment_date=date_str)
+    if date_obj:
+        qs = qs.filter(appointment_date=date_obj)
     if q:
         qs = qs.filter(
             Q(token_number__icontains=q)
@@ -112,15 +119,20 @@ def dental_consult_view(request, appointment_id):
         apt.consult_started_at = apt.consult_started_at or timezone.now()
         apt.save(update_fields=["status", "consult_started_at", "updated_at"])
 
-    consultation, _ = DentalConsultation.objects.get_or_create(
-        appointment=apt,
-        defaults={
-            "patient": patient,
-            "dentist": request.user if request.user.is_consulting_doctor else apt.doctor,
-            "chief_complaint": apt.chief_reason or "",
-            "diagnosis": "",
-        },
-    )
+    consultation = DentalConsultation.objects.filter(appointment=apt).first()
+    if consultation is None:
+        consultation = DentalConsultation(
+            appointment=apt,
+            patient=patient,
+            dentist=request.user if request.user.is_consulting_doctor else apt.doctor,
+            chief_complaint=apt.chief_reason or "",
+            diagnosis="",
+        )
+
+    def _ensure_saved_consultation():
+        if not consultation.pk:
+            consultation.save()
+        return consultation
 
     consult_form = DentalConsultationForm(instance=consultation)
     tooth_form = ToothChartEntryForm()
@@ -130,6 +142,8 @@ def dental_consult_view(request, appointment_id):
     attach_form = DentalAttachmentForm()
     followup_form = FollowUpPlanForm()
     referral_form = CrossReferralForm(exclude_unit=apt.billing_unit)
+    error_modal = ""
+    sitting_plan_id = ""
 
     if request.method == "POST":
         action = request.POST.get("action")
@@ -139,7 +153,7 @@ def dental_consult_view(request, appointment_id):
                 apt.status = Appointment.Status.COMPLETED
                 apt.completed_at = timezone.now()
                 apt.save(update_fields=["status", "completed_at", "updated_at"])
-                log_audit(request, "DENTAL_VISIT_COMPLETED", consultation, f"Completed dental visit {apt.appointment_no}")
+                log_audit(request, "DENTAL_VISIT_COMPLETED", consultation if consultation.pk else apt, f"Completed dental visit {apt.appointment_no}")
             from notifications.services import trigger_auto_notification
             trigger_auto_notification("APPOINTMENT_COMPLETED", obj=apt, user=request.user)
             messages.success(request, f"Completed Dental visit for {patient.full_name} ({apt.token_number or apt.appointment_no}).")
@@ -150,7 +164,7 @@ def dental_consult_view(request, appointment_id):
             if consult_form.is_valid():
                 marked_complete = request.POST.get("mark_completed") == "1"
                 with transaction.atomic():
-                    consult_form.save()
+                    consultation = consult_form.save()
                     if marked_complete:
                         apt.status = Appointment.Status.COMPLETED
                         apt.completed_at = timezone.now()
@@ -161,91 +175,107 @@ def dental_consult_view(request, appointment_id):
                     trigger_auto_notification("APPOINTMENT_COMPLETED", obj=apt, user=request.user)
                 messages.success(request, "Dental consultation saved.")
                 return redirect("dental:consult", appointment_id=apt.pk)
+            error_modal = "dentalConsultModal"
 
         elif action == "save_tooth":
             tooth_form = ToothChartEntryForm(request.POST)
             if tooth_form.is_valid():
                 tooth_no = tooth_form.cleaned_data["tooth_number"].strip()
-                te, _ = ToothChartEntry.objects.update_or_create(
-                    patient=patient,
-                    consultation=consultation,
-                    tooth_number=tooth_no,
-                    defaults={
-                        "surface": tooth_form.cleaned_data.get("surface") or "",
-                        "condition": tooth_form.cleaned_data["condition"],
-                        "notes": tooth_form.cleaned_data.get("notes") or "",
-                        "updated_by": request.user,
-                    },
-                )
+                with transaction.atomic():
+                    saved_consult = _ensure_saved_consultation()
+                    te, _ = ToothChartEntry.objects.update_or_create(
+                        patient=patient,
+                        consultation=saved_consult,
+                        tooth_number=tooth_no,
+                        defaults={
+                            "surface": tooth_form.cleaned_data.get("surface") or "",
+                            "condition": tooth_form.cleaned_data["condition"],
+                            "notes": tooth_form.cleaned_data.get("notes") or "",
+                            "updated_by": request.user,
+                        },
+                    )
                 messages.success(request, f"Tooth #{te.tooth_number} saved ({te.get_condition_display()}).")
                 return redirect("dental:consult", appointment_id=apt.pk)
+            error_modal = "toothEntryModal"
 
         elif action == "add_plan":
             plan_form = DentalTreatmentPlanForm(request.POST)
             if plan_form.is_valid():
-                tp = plan_form.save(commit=False)
-                tp.patient = patient
-                tp.consultation = consultation
-                if tp.service_item and not tp.estimated_cost:
-                    tp.estimated_cost = tp.service_item.default_price
-                if tp.service_item and not tp.procedure_name:
-                    tp.procedure_name = tp.service_item.name
-                tp.save()
+                with transaction.atomic():
+                    saved_consult = _ensure_saved_consultation()
+                    tp = plan_form.save(commit=False)
+                    tp.patient = patient
+                    tp.consultation = saved_consult
+                    if tp.service_item and tp.estimated_cost is None:
+                        tp.estimated_cost = tp.service_item.default_price
+                    if tp.service_item and not tp.procedure_name:
+                        tp.procedure_name = tp.service_item.name
+                    tp.save()
 
-                est_fee = tp.estimated_cost if (tp.estimated_cost and tp.estimated_cost > Decimal("0.00")) else (
-                    tp.service_item.default_price if tp.service_item else Decimal("0.00")
-                )
-                if plan_form.cleaned_data.get("push_to_billing") and (tp.service_item or est_fee > Decimal("0.00")):
-                    desc = tp.procedure_name
-                    if tp.tooth_numbers:
-                        desc += f" (Teeth: {tp.tooth_numbers})"
-                    BillableOrder.objects.create(
-                        patient=patient,
-                        appointment=apt,
-                        billing_unit=apt.billing_unit,
-                        service_item=tp.service_item,
-                        description=desc[:220],
-                        quantity=1,
-                        unit_price=est_fee,
-                        tax_percent=tp.service_item.tax_percent if tp.service_item else Decimal("0.00"),
-                        ordered_by=request.user,
+                    est_fee = tp.estimated_cost if (tp.estimated_cost is not None and tp.estimated_cost > Decimal("0.00")) else (
+                        tp.service_item.default_price if (tp.service_item and tp.estimated_cost is None) else Decimal("0.00")
                     )
-                    messages.success(request, f"Treatment '{tp.procedure_name}' (₹{est_fee}) added & sent to Dental Billing.")
-                else:
-                    messages.success(request, f"Treatment plan '{tp.procedure_name}' added.")
+                    if plan_form.cleaned_data.get("push_to_billing") and (tp.service_item or est_fee > Decimal("0.00")):
+                        desc = tp.procedure_name
+                        if tp.tooth_numbers:
+                            desc += f" (Teeth: {tp.tooth_numbers})"
+                        BillableOrder.objects.create(
+                            patient=patient,
+                            appointment=apt,
+                            billing_unit=apt.billing_unit,
+                            service_item=tp.service_item,
+                            description=desc[:220],
+                            quantity=1,
+                            unit_price=est_fee,
+                            tax_percent=tp.service_item.tax_percent if tp.service_item else Decimal("0.00"),
+                            ordered_by=request.user,
+                        )
+                        messages.success(request, f"Treatment '{tp.procedure_name}' (₹{est_fee}) added & sent to Dental Billing.")
+                    else:
+                        messages.success(request, f"Treatment plan '{tp.procedure_name}' added.")
                 return redirect("dental:consult", appointment_id=apt.pk)
+            error_modal = "dentalPlanModal"
 
         elif action == "add_sitting":
-            plan_obj = get_object_or_404(DentalTreatmentPlan, pk=request.POST.get("plan_id"), patient=patient)
+            sitting_plan_id = (request.POST.get("plan_id") or "").strip()
+            plan_obj = get_object_or_404(DentalTreatmentPlan, pk=sitting_plan_id, patient=patient)
             sitting_form = DentalTreatmentSittingForm(request.POST)
             if sitting_form.is_valid():
-                sit = sitting_form.save(commit=False)
-                sit.treatment_plan = plan_obj
-                sit.performed_by = request.user
-                sit.save()
+                with transaction.atomic():
+                    sit = sitting_form.save(commit=False)
+                    sit.treatment_plan = plan_obj
+                    sit.performed_by = request.user
+                    sit.save()
                 messages.success(request, f"Sitting #{sit.sitting_number} logged for {plan_obj.procedure_name}.")
                 return redirect("dental:consult", appointment_id=apt.pk)
+            error_modal = "dentalSittingModal"
 
         elif action == "add_lab":
             lab_form = DentalLabOrderForm(request.POST)
             if lab_form.is_valid():
-                lo = lab_form.save(commit=False)
-                lo.patient = patient
-                lo.consultation = consultation
-                lo.save()
+                with transaction.atomic():
+                    saved_consult = _ensure_saved_consultation()
+                    lo = lab_form.save(commit=False)
+                    lo.patient = patient
+                    lo.consultation = saved_consult
+                    lo.save()
                 messages.success(request, f"Dental lab order ({lo.prosthesis_type}) created.")
                 return redirect("dental:consult", appointment_id=apt.pk)
+            error_modal = "dentalLabModal"
 
         elif action == "add_attachment":
             attach_form = DentalAttachmentForm(request.POST, request.FILES)
             if attach_form.is_valid():
-                att = attach_form.save(commit=False)
-                att.patient = patient
-                att.consultation = consultation
-                att.uploaded_by = request.user
-                att.save()
+                with transaction.atomic():
+                    saved_consult = _ensure_saved_consultation()
+                    att = attach_form.save(commit=False)
+                    att.patient = patient
+                    att.consultation = saved_consult
+                    att.uploaded_by = request.user
+                    att.save()
                 messages.success(request, f"Uploaded '{att.title}'.")
                 return redirect("dental:consult", appointment_id=apt.pk)
+            error_modal = "dentalScanModal"
 
         elif action == "add_med_rx":
             names = request.POST.getlist("med_name")
@@ -314,6 +344,7 @@ def dental_consult_view(request, appointment_id):
                 fu.save()
                 messages.success(request, f"Follow-up recall queued for {fu.recommended_date}.")
                 return redirect("dental:consult", appointment_id=apt.pk)
+            error_modal = "dentalFollowupModal"
 
         elif action == "add_referral":
             referral_form = CrossReferralForm(request.POST, exclude_unit=apt.billing_unit)
@@ -326,6 +357,7 @@ def dental_consult_view(request, appointment_id):
                 ref.save()
                 messages.success(request, f"Referred patient to {ref.to_unit.name}.")
                 return redirect("dental:consult", appointment_id=apt.pk)
+            error_modal = "dentalReferralModal"
 
     # Latest condition per tooth for visual odontogram coloring & quick prefill
     tooth_status_map = {}
@@ -335,7 +367,7 @@ def dental_consult_view(request, appointment_id):
     tooth_entries_list = list(tooth_status_map.values())
 
     previous_consults = (
-        patient.dental_consultations.exclude(pk=consultation.pk)
+        patient.dental_consultations.exclude(appointment=apt)
         .select_related("dentist", "appointment")
         .order_by("-created_at")[:5]
     )
@@ -404,6 +436,8 @@ def dental_consult_view(request, appointment_id):
             "rx_medicines_json": json.dumps(rx_meds),
             "rx_groups": rx_groups,
             "rx_groups_json": json.dumps(rx_groups),
+            "error_modal": error_modal,
+            "sitting_plan_id": sitting_plan_id,
             **visit_billing_ctx,
         },
     )
@@ -449,6 +483,7 @@ def dental_plan_detail_view(request, plan_id):
 
         if form.is_valid():
             updated_plan = form.save()
+            updated_plan.sync_sitting_progress(allow_rollback=True)
             log_audit(
                 request,
                 "DENTAL_PLAN_UPDATED",

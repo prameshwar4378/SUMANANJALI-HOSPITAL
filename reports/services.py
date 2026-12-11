@@ -466,7 +466,11 @@ def build_hospital_report_data(request):
         if tx.transaction_type in ("PAYMENT", "ADVANCE"):
             slot["collected"] += tx.amount or Decimal("0.00")
         elif tx.transaction_type == "REFUND":
-            slot["collected"] = max(Decimal("0.00"), slot["collected"] - (tx.amount or Decimal("0.00")))
+            slot["collected"] -= tx.amount or Decimal("0.00")
+
+    for slot in daily_map.values():
+        if slot["collected"] < Decimal("0.00"):
+            slot["collected"] = Decimal("0.00")
 
     daily_series = sorted(daily_map.values(), key=lambda x: x["date"])
 

@@ -152,9 +152,9 @@ class Invoice(TimeStampedModel):
         self.refunded_amount = refunded.quantize(Decimal("0.01"))
         self.due_amount = due.quantize(Decimal("0.01"))
 
-        if refunded > 0 and effective_paid == 0 and net_total > 0:
+        if refunded > 0 and effective_paid == 0 and (net_total > 0 or paid > 0):
             self.status = self.Status.REFUNDED
-        elif self.due_amount <= Decimal("0.00") and self.net_total > Decimal("0.00"):
+        elif self.due_amount <= Decimal("0.00") and (self.net_total > Decimal("0.00") or bool(items)):
             self.status = self.Status.PAID
         elif self.paid_amount > Decimal("0.00"):
             self.status = self.Status.PARTIAL

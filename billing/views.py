@@ -27,6 +27,7 @@ from core.utils import (
     modal_or_page_render,
     modal_or_redirect,
     paginate_queryset,
+    parse_iso_date,
     safe_next_url,
 )
 from patients.models import Patient
@@ -206,7 +207,11 @@ def invoice_list_view(request):
     elif status and status != "ALL":
         qs = qs.filter(status=status)
     if date_str:
-        qs = qs.filter(invoice_date=date_str)
+        parsed_date = parse_iso_date(date_str)
+        if parsed_date:
+            qs = qs.filter(invoice_date=parsed_date)
+        else:
+            date_str = ""
     if q:
         qs = filter_by_search_tokens(
             qs,
@@ -469,64 +474,159 @@ def invoice_create_view(request):
     next_url = safe_next_url(request, "")
     error_message = None
     status_code = 200
+    discount_val_str = "0"
+    discount_reason_val = ""
+    initial_pay_type_val = PaymentTransaction.TransactionType.PAYMENT
+    initial_pay_mode_val = PaymentTransaction.PaymentMode.CASH
+    initial_pay_amt_val = ""
+    initial_pay_ref_val = ""
 
     if request.method == "POST":
         submit_action = (request.POST.get("submit_action") or ("create_invoice" if can_generate_invoice else "send_to_billing")).strip()
         if submit_action != "send_to_billing" and not can_generate_invoice:
             raise PermissionDenied("You do not have permission to generate final invoices. Use Send to Billing Counter instead.")
 
-        unit_id = request.POST.get("billing_unit")
-        patient_id = request.POST.get("patient")
-        unit = get_object_or_404(BillingUnit, pk=unit_id, is_active=True, is_billing_active=True)
+        unit_id = (request.POST.get("billing_unit") or "").strip()
+        patient_id = (request.POST.get("patient") or "").strip()
+        if not unit_id.isdigit():
+            raise PermissionDenied("Valid billing unit is required.")
+        unit = get_object_or_404(BillingUnit, pk=int(unit_id), is_active=True, is_billing_active=True)
+        selected_unit = unit
         if not request.user.can_access_unit(unit):
             fallback = reverse("billing:invoice_list") if can_generate_invoice else reverse("patients:patient_list")
             messages.error(request, f"You are not authorized to bill under {unit.billing_title}.")
             return modal_or_redirect(request, next_url or fallback)
 
-        if not patient_id:
-            error_message = "Please select a patient first."
-            status_code = 422
-        else:
-            patient = get_object_or_404(Patient, pk=patient_id)
-            doctor_id = request.POST.get("doctor") or None
-            apt_id = request.POST.get("appointment") or None
+        doctor_raw = (request.POST.get("doctor") or "").strip()
+        doctor_id = int(doctor_raw) if doctor_raw.isdigit() else None
+        if doctor_id:
+            requested_doctor_id = doctor_id
+        apt_raw = (request.POST.get("appointment") or "").strip()
+        apt_id = int(apt_raw) if apt_raw.isdigit() else None
+        if apt_id:
+            selected_apt = Appointment.objects.filter(pk=apt_id).first()
+
+        discount_val_str = (request.POST.get("discount_amount") or "0").strip()
+        discount_reason_val = (request.POST.get("discount_reason") or "").strip()[:200]
+        initial_notes = (request.POST.get("notes") or "").strip()
+        initial_pay_type_val = (request.POST.get("initial_payment_type") or PaymentTransaction.TransactionType.PAYMENT).strip()
+        initial_pay_mode_val = (request.POST.get("initial_payment_mode") or PaymentTransaction.PaymentMode.CASH).strip()
+        initial_pay_amt_val = (request.POST.get("initial_payment_amount") or "").strip()
+        initial_pay_ref_val = (request.POST.get("initial_payment_ref") or "").strip()[:80]
+
+        descriptions = request.POST.getlist("item_description")
+        service_ids = request.POST.getlist("item_service_id")
+        row_order_ids = request.POST.getlist("row_order_id")
+        quantities = request.POST.getlist("item_quantity")
+        prices = request.POST.getlist("item_price")
+        taxes = request.POST.getlist("item_tax")
+
+        valid_lines = []
+        posted_custom_preview = []
+        est_gross = Decimal("0.00")
+        row_parse_error = False
+        service_unit_error = False
+        for idx, desc in enumerate(descriptions):
+            desc = (desc or "").strip()
+            if not desc:
+                continue
+            raw_qty = (quantities[idx] if idx < len(quantities) else "1").strip()
+            raw_price = (prices[idx] if idx < len(prices) else "0").strip()
+            raw_tax = (taxes[idx] if idx < len(taxes) else "0").strip()
+            raw_srv = (service_ids[idx] if idx < len(service_ids) else "").strip()
+            raw_oid = (row_order_ids[idx] if idx < len(row_order_ids) else "").strip()
+
+            srv = None
+            if raw_srv:
+                if raw_srv.isdigit():
+                    srv = ServiceItem.objects.filter(pk=int(raw_srv), billing_unit=unit).first()
+                if srv is None:
+                    service_unit_error = True
 
             try:
-                discount_amount = Decimal(request.POST.get("discount_amount") or "0")
+                qty = int(raw_qty or "1")
+                price = Decimal(raw_price or "0")
+                tax_pct = Decimal(raw_tax or "0")
+                if qty < 1 or price < Decimal("0.00") or tax_pct < Decimal("0.00"):
+                    row_parse_error = True
+                    posted_custom_preview.append(
+                        {
+                            "row_order_id": raw_oid if raw_oid.isdigit() else "",
+                            "service_item_id": str(srv.pk) if srv else "",
+                            "service_name": srv.name if srv else "",
+                            "description": desc,
+                            "quantity": raw_qty or "1",
+                            "unit_price": raw_price or "0",
+                            "tax_percent": raw_tax or "0",
+                            "line_total": "0.00",
+                        }
+                    )
+                    continue
+            except (ValueError, InvalidOperation):
+                row_parse_error = True
+                posted_custom_preview.append(
+                    {
+                        "row_order_id": raw_oid if raw_oid.isdigit() else "",
+                        "service_item_id": str(srv.pk) if srv else "",
+                        "service_name": srv.name if srv else "",
+                        "description": desc,
+                        "quantity": raw_qty or "1",
+                        "unit_price": raw_price or "0",
+                        "tax_percent": raw_tax or "0",
+                        "line_total": "0.00",
+                    }
+                )
+                continue
+
+            oid = int(raw_oid) if raw_oid.isdigit() else None
+            valid_lines.append((srv, desc, qty, price, tax_pct, oid))
+            line_base = (price * qty).quantize(Decimal("0.01"))
+            line_tax = (line_base * tax_pct / Decimal("100.00")).quantize(Decimal("0.01"))
+            line_tot = (line_base + line_tax).quantize(Decimal("0.01"))
+            est_gross += line_tot
+            posted_custom_preview.append(
+                {
+                    "row_order_id": str(oid) if oid else "",
+                    "service_item_id": str(srv.pk) if srv else "",
+                    "service_name": srv.name if srv else "",
+                    "description": desc,
+                    "quantity": qty,
+                    "unit_price": price,
+                    "tax_percent": tax_pct,
+                    "line_total": line_tot,
+                }
+            )
+
+        if not patient_id or not patient_id.isdigit():
+            error_message = "Please select a patient first."
+            status_code = 422
+            if posted_custom_preview:
+                prefill_orders = []
+                prefill_custom_lines = posted_custom_preview
+        else:
+            patient = get_object_or_404(Patient, pk=int(patient_id))
+            selected_patient = patient
+
+            discount_amount = Decimal("0.00")
+            discount_invalid = False
+            try:
+                discount_amount = Decimal(discount_val_str or "0")
                 if discount_amount < 0:
-                    discount_amount = Decimal("0.00")
+                    discount_invalid = True
             except InvalidOperation:
-                discount_amount = Decimal("0.00")
+                discount_invalid = True
 
-            descriptions = request.POST.getlist("item_description")
-            service_ids = request.POST.getlist("item_service_id")
-            row_order_ids = request.POST.getlist("row_order_id")
-            quantities = request.POST.getlist("item_quantity")
-            prices = request.POST.getlist("item_price")
-            taxes = request.POST.getlist("item_tax")
-
-            valid_lines = []
-            est_gross = Decimal("0.00")
-            for idx, desc in enumerate(descriptions):
-                desc = (desc or "").strip()
-                if not desc:
-                    continue
-                try:
-                    qty = max(1, int(quantities[idx]))
-                    price = max(Decimal("0.00"), Decimal(prices[idx] or "0"))
-                    tax_pct = max(Decimal("0.00"), Decimal(taxes[idx] or "0"))
-                except (IndexError, ValueError, InvalidOperation):
-                    continue
-                srv_id = service_ids[idx] if idx < len(service_ids) else ""
-                srv = ServiceItem.objects.filter(pk=srv_id, billing_unit=unit).first() if srv_id else None
-                raw_oid = (row_order_ids[idx] if idx < len(row_order_ids) else "").strip()
-                oid = int(raw_oid) if raw_oid.isdigit() else None
-                valid_lines.append((srv, desc, qty, price, tax_pct, oid))
-                line_base = price * qty
-                est_gross += line_base + (line_base * tax_pct / Decimal("100.00"))
-
-            if not valid_lines:
+            if row_parse_error:
+                error_message = "Please enter valid whole quantities (>= 1), prices, and tax percentages on all rows."
+                status_code = 422
+            elif service_unit_error:
+                error_message = "Selected catalog service does not belong to this invoice's billing unit."
+                status_code = 422
+            elif not valid_lines:
                 error_message = "Please add at least one billable item."
+                status_code = 422
+            elif discount_invalid and submit_action != "send_to_billing":
+                error_message = "Please enter a valid non-negative discount amount."
                 status_code = 422
             elif submit_action == "send_to_billing":
                 apt_obj = Appointment.objects.filter(pk=apt_id).first() if apt_id else None
@@ -598,11 +698,19 @@ def invoice_create_view(request):
                         error_message = f"Discount ₹{discount_amount} exceeds your role cap of {max_pct}% (₹{allowed_amt})."
                         status_code = 422
 
-                pay_amount_str = (request.POST.get("initial_payment_amount") or "").strip()
+                allowed_pay_types = (
+                    PaymentTransaction.TransactionType.PAYMENT,
+                    PaymentTransaction.TransactionType.ADVANCE,
+                )
+                if initial_pay_type_val not in allowed_pay_types:
+                    initial_pay_type_val = PaymentTransaction.TransactionType.PAYMENT
+                if initial_pay_mode_val not in PaymentTransaction.PaymentMode.values:
+                    initial_pay_mode_val = PaymentTransaction.PaymentMode.CASH
+
                 initial_pay_amt = Decimal("0.00")
-                if not error_message and pay_amount_str:
+                if not error_message and initial_pay_amt_val:
                     try:
-                        initial_pay_amt = Decimal(pay_amount_str)
+                        initial_pay_amt = Decimal(initial_pay_amt_val)
                         est_net = max(Decimal("0.00"), est_gross - min(discount_amount, est_gross)).quantize(Decimal("0.01"))
                         if initial_pay_amt < 0:
                             error_message = "Amount received cannot be negative."
@@ -617,7 +725,7 @@ def invoice_create_view(request):
             if not error_message and submit_action != "send_to_billing":
                 posted_order_ids = list(
                     dict.fromkeys(
-                        str(oid).strip()
+                        int(str(oid).strip())
                         for oid in (
                             request.POST.getlist("fulfilled_order_ids") + row_order_ids
                         )
@@ -628,13 +736,13 @@ def invoice_create_view(request):
                 init_tx = None
                 with transaction.atomic():
                     if posted_order_ids:
-                        pending_orders_qs = BillableOrder.objects.filter(
+                        pending_orders_qs = BillableOrder.objects.select_for_update().filter(
                             pk__in=posted_order_ids,
                             billing_unit=unit,
                             patient=patient,
                             status=BillableOrder.Status.PENDING,
                         )
-                        if not pending_orders_qs.exists():
+                        if pending_orders_qs.count() != len(posted_order_ids):
                             error_message = "Selected pending orders have already been billed."
                             status_code = 422
                     if not error_message:
@@ -654,8 +762,8 @@ def invoice_create_view(request):
                             doctor=User.objects.filter(pk=doctor_id).first() if doctor_id else None,
                             invoice_date=timezone.localdate(),
                             discount_amount=discount_amount,
-                            discount_reason=(request.POST.get("discount_reason") or "").strip()[:200],
-                            notes=(request.POST.get("notes") or "").strip(),
+                            discount_reason=discount_reason_val,
+                            notes=initial_notes,
                             created_by=request.user,
                         )
 
@@ -663,7 +771,7 @@ def invoice_create_view(request):
                             InvoiceItem.objects.create(
                                 invoice=invoice,
                                 service_item=srv,
-                                description=desc,
+                                description=desc[:220],
                                 quantity=qty,
                                 unit_price=price,
                                 tax_percent=tax_pct,
@@ -682,10 +790,10 @@ def invoice_create_view(request):
                         if initial_pay_amt > 0:
                             init_tx = PaymentTransaction.objects.create(
                                 invoice=invoice,
-                                transaction_type=request.POST.get("initial_payment_type") or PaymentTransaction.TransactionType.PAYMENT,
-                                payment_mode=request.POST.get("initial_payment_mode") or PaymentTransaction.PaymentMode.CASH,
+                                transaction_type=initial_pay_type_val,
+                                payment_mode=initial_pay_mode_val,
                                 amount=initial_pay_amt,
-                                reference_no=(request.POST.get("initial_payment_ref") or "").strip()[:80],
+                                reference_no=initial_pay_ref_val,
                                 received_by=request.user,
                             )
 
@@ -708,6 +816,10 @@ def invoice_create_view(request):
                     if request.POST.get("save_and_print") == "1":
                         return modal_or_redirect(request, reverse("billing:invoice_print", args=[invoice.pk]))
                     return modal_or_redirect(request, reverse("billing:invoice_detail", args=[invoice.pk]))
+
+            if error_message and posted_custom_preview:
+                prefill_orders = []
+                prefill_custom_lines = posted_custom_preview
 
     unit_services = ServiceItem.objects.filter(
         is_active=True,
@@ -759,6 +871,12 @@ def invoice_create_view(request):
             "can_generate_invoice": can_generate_invoice,
             "next_url": next_url,
             "error_message": error_message,
+            "discount_amount_val": discount_val_str,
+            "discount_reason_val": discount_reason_val,
+            "initial_pay_type_val": initial_pay_type_val,
+            "initial_pay_mode_val": initial_pay_mode_val,
+            "initial_pay_amt_val": initial_pay_amt_val,
+            "initial_pay_ref_val": initial_pay_ref_val,
             "modal_size_class": "max-w-5xl",
             "cancel_url": next_url or default_cancel,
         },
@@ -816,8 +934,12 @@ def invoice_detail_view(request, pk):
                 created_tx = tx
 
         if created_tx is not None:
-            from notifications.services import trigger_auto_notification
-            trigger_auto_notification("PAYMENT_RECEIPT", obj=created_tx, user=request.user)
+            if created_tx.transaction_type in (
+                PaymentTransaction.TransactionType.PAYMENT,
+                PaymentTransaction.TransactionType.ADVANCE,
+            ):
+                from notifications.services import trigger_auto_notification
+                trigger_auto_notification("PAYMENT_RECEIPT", obj=created_tx, user=request.user)
             messages.success(
                 request,
                 f"Recorded {created_tx.get_transaction_type_display()} of ₹{created_tx.amount} ({created_tx.receipt_number}).",
@@ -922,30 +1044,39 @@ def invoice_edit_view(request, pk):
             posted_rows = []
             pulled_order_ids = []
             est_gross = Decimal("0.00")
+            row_parse_error = False
             for idx, desc in enumerate(descriptions):
                 desc = (desc or "").strip()
                 if not desc:
                     continue
-                try:
-                    qty = max(1, int(quantities[idx]))
-                    price = max(Decimal("0.00"), Decimal(prices[idx] or "0"))
-                    tax_pct = max(Decimal("0.00"), Decimal(taxes[idx] or "0"))
-                except (IndexError, ValueError, InvalidOperation):
-                    continue
+                raw_qty = (quantities[idx] if idx < len(quantities) else "1").strip()
+                raw_price = (prices[idx] if idx < len(prices) else "0").strip()
+                raw_tax = (taxes[idx] if idx < len(taxes) else "0").strip()
                 srv_id = (service_ids[idx] if idx < len(service_ids) else "").strip()
+                srv = None
                 if srv_id:
-                    srv = ServiceItem.objects.filter(pk=srv_id, billing_unit=invoice.billing_unit).first()
+                    if srv_id.isdigit():
+                        srv = ServiceItem.objects.filter(pk=int(srv_id), billing_unit=invoice.billing_unit).first()
                     if srv is None:
                         error_message = "Selected catalog service does not belong to this invoice's billing unit."
                         status_code = 422
-                else:
-                    srv = None
                 raw_oid = (row_order_ids[idx] if idx < len(row_order_ids) else "").strip()
-                if raw_oid.isdigit() and raw_oid not in pulled_order_ids:
-                    pulled_order_ids.append(raw_oid)
+                try:
+                    qty = int(raw_qty or "1")
+                    price = Decimal(raw_price or "0")
+                    tax_pct = Decimal(raw_tax or "0")
+                    if qty < 1 or price < Decimal("0.00") or tax_pct < Decimal("0.00"):
+                        row_parse_error = True
+                        continue
+                except (ValueError, InvalidOperation):
+                    row_parse_error = True
+                    continue
+                if raw_oid.isdigit() and int(raw_oid) not in pulled_order_ids:
+                    pulled_order_ids.append(int(raw_oid))
                 valid_lines.append((srv, desc, qty, price, tax_pct))
-                line_base = price * qty
-                line_tot = (line_base + (line_base * tax_pct / Decimal("100.00"))).quantize(Decimal("0.01"))
+                line_base = (price * qty).quantize(Decimal("0.01"))
+                line_tax = (line_base * tax_pct / Decimal("100.00")).quantize(Decimal("0.01"))
+                line_tot = (line_base + line_tax).quantize(Decimal("0.01"))
                 est_gross += line_tot
                 posted_rows.append(
                     {
@@ -961,6 +1092,10 @@ def invoice_edit_view(request, pk):
                 )
             if posted_rows:
                 editable_lines = posted_rows
+
+            if row_parse_error and not error_message:
+                error_message = "Please enter valid whole quantities (>= 1), prices, and tax percentages on all rows."
+                status_code = 422
 
             if not error_message:
                 if not valid_lines:
@@ -990,6 +1125,23 @@ def invoice_edit_view(request, pk):
                         error_message = f"Invoice {locked.invoice_number} is no longer editable."
                         status_code = 422
                     else:
+                        est_net_locked = max(Decimal("0.00"), est_gross - min(discount_amount, est_gross)).quantize(Decimal("0.01"))
+                        if locked.refunded_amount > Decimal("0.00") and est_net_locked < locked.refunded_amount:
+                            error_message = (
+                                f"Net total ₹{est_net_locked} cannot be less than already refunded amount ₹{locked.refunded_amount}."
+                            )
+                            status_code = 422
+                        elif pulled_order_ids:
+                            pulled_qs = BillableOrder.objects.select_for_update().filter(
+                                pk__in=pulled_order_ids,
+                                billing_unit=locked.billing_unit,
+                                patient=locked.patient,
+                                status=BillableOrder.Status.PENDING,
+                            )
+                            if pulled_qs.count() != len(pulled_order_ids):
+                                error_message = "One or more selected pending orders have already been billed."
+                                status_code = 422
+                    if not error_message:
                         doc_obj = None
                         if selected_doctor_id:
                             cand_doc = User.objects.filter(pk=selected_doctor_id, is_active=True).first()
@@ -1093,7 +1245,26 @@ def transaction_delete_view(request, pk, tx_id):
         return redirect("billing:invoice_detail", pk=invoice.pk)
 
     with transaction.atomic():
-        tx = get_object_or_404(PaymentTransaction, pk=tx_id, invoice=invoice)
+        locked = Invoice.objects.select_for_update().get(pk=invoice.pk)
+        if locked.status == Invoice.Status.CANCELLED:
+            messages.error(request, "Cannot modify receipts on a cancelled invoice.")
+            return redirect("billing:invoice_detail", pk=invoice.pk)
+        tx = get_object_or_404(PaymentTransaction, pk=tx_id, invoice=locked)
+        if tx.transaction_type in ("PAYMENT", "ADVANCE"):
+            other_paid = sum(
+                (t.amount for t in locked.payments.exclude(pk=tx.pk) if t.transaction_type in ("PAYMENT", "ADVANCE")),
+                Decimal("0.00"),
+            )
+            total_refunded = sum(
+                (t.amount for t in locked.payments.all() if t.transaction_type == "REFUND"),
+                Decimal("0.00"),
+            )
+            if other_paid < total_refunded:
+                messages.error(
+                    request,
+                    f"Cannot remove payment receipt {tx.receipt_number}: ₹{total_refunded} in refund receipt(s) depends on it. Remove the refund receipt first.",
+                )
+                return redirect("billing:invoice_detail", pk=invoice.pk)
         receipt_no = tx.receipt_number
         amount = tx.amount
         tx_type = tx.get_transaction_type_display()
@@ -1102,8 +1273,8 @@ def transaction_delete_view(request, pk, tx_id):
         log_audit(
             request,
             "PAYMENT_TRANSACTION_REMOVED",
-            invoice,
-            f"Removed {tx_type} receipt {receipt_no} (₹{amount}, {mode}) from {invoice.invoice_number}",
+            locked,
+            f"Removed {tx_type} receipt {receipt_no} (₹{amount}, {mode}) from {locked.invoice_number}",
         )
 
     messages.success(
@@ -1133,8 +1304,14 @@ def invoice_cancel_view(request, pk):
     if not request.user.can_access_unit(invoice.billing_unit):
         raise PermissionDenied("You do not have access to this billing unit.")
     released = 0
+    net_paid = Decimal("0.00")
     with transaction.atomic():
         locked = Invoice.objects.select_for_update().get(pk=invoice.pk)
+        if locked.status == Invoice.Status.CANCELLED:
+            messages.info(request, f"Invoice {locked.invoice_number} is already cancelled.")
+            return redirect("billing:invoice_detail", pk=invoice.pk)
+        locked.recalculate_totals()
+        net_paid = locked.paid_amount
         locked.status = Invoice.Status.CANCELLED
         locked.due_amount = Decimal("0.00")
         locked.save(update_fields=["status", "due_amount", "updated_at"])
@@ -1146,11 +1323,13 @@ def invoice_cancel_view(request, pk):
             request,
             "INVOICE_CANCELLED",
             locked,
-            f"Cancelled {locked.invoice_number} (released {released} pending order(s))",
+            f"Cancelled {locked.invoice_number} (released {released} pending order(s); net_paid={net_paid})",
         )
     msg = f"Invoice {invoice.invoice_number} marked as Cancelled."
     if released:
         msg += f" {released} linked pending order(s) released back to Billing Queue."
+    if net_paid > Decimal("0.00"):
+        msg += f" Note: ₹{net_paid} net payment receipt(s) remain in the ledger — record a Refund if returning money."
     messages.warning(request, msg)
     return redirect("billing:invoice_detail", pk=invoice.pk)
 
@@ -1206,6 +1385,9 @@ def service_create_view(request):
     if request.method == "GET":
         if request.GET.get("name"):
             initial["name"] = request.GET.get("name").strip()[:180]
+        req_cat = (request.GET.get("category") or "").strip().upper()
+        if req_cat in {c for c, _ in ServiceItem.Category.choices}:
+            initial["category"] = req_cat
         target_unit = unit_obj or (accessible_units[0] if accessible_units else None)
         if target_unit and "billing_unit" not in initial:
             initial["billing_unit"] = target_unit.pk
@@ -1240,6 +1422,7 @@ def service_create_view(request):
                             "id": str(srv.pk),
                             "code": srv.code,
                             "name": srv.name,
+                            "category": srv.category,
                             "price": str(srv.default_price),
                             "tax": str(srv.tax_percent),
                             "unit_id": str(srv.billing_unit_id),
@@ -1378,7 +1561,7 @@ def service_delete_view(request, pk):
     )
 
 
-@feature_required("billing.invoices", "billing.create_invoice", "billing.orders", "billing.services", "dental.clinical", "eye.optometry", "eye.exam", "eye.surgery")
+@feature_required("billing.invoices", "billing.create_invoice", "billing.orders", "billing.services", "appointments.book", "dental.clinical", "eye.optometry", "eye.exam", "eye.surgery")
 def service_search_json(request):
     """Return active services scoped to a BillingUnit for dynamic invoice rows."""
     unit_id = request.GET.get("unit")

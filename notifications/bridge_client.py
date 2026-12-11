@@ -114,6 +114,7 @@ def fetch_bridge_health(config=None, timeout: float = 2.0) -> dict:
             'success': False,
             'status': 'OFFLINE',
             'isReady': False,
+            'hasSavedSession': False,
             'error': 'WhatsApp Bridge live calls disabled in test environment.',
             'endpoint': endpoints[0] if endpoints else 'http://127.0.0.1:3000',
         }
@@ -133,6 +134,7 @@ def fetch_bridge_health(config=None, timeout: float = 2.0) -> dict:
                                     data['qrDataUrl'] = qr_data.get('qrDataUrl')
                         except Exception:
                             pass
+                    data.setdefault('hasSavedSession', False)
                     data['endpoint'] = base
                     return data
         except urllib.error.HTTPError as http_err:
@@ -141,6 +143,7 @@ def fetch_bridge_health(config=None, timeout: float = 2.0) -> dict:
                     'success': False,
                     'status': 'AUTH_ERROR',
                     'isReady': False,
+                    'hasSavedSession': False,
                     'error': 'Bridge rejected request (403 Forbidden). Check Bridge Auth Token setting.',
                     'endpoint': base,
                 }
@@ -151,6 +154,7 @@ def fetch_bridge_health(config=None, timeout: float = 2.0) -> dict:
         'success': False,
         'status': 'OFFLINE',
         'isReady': False,
+        'hasSavedSession': False,
         'error': 'Local WhatsApp Bridge is not running on port 3000.',
         'endpoint': endpoints[0] if endpoints else 'http://127.0.0.1:3000',
     }

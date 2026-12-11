@@ -7,8 +7,8 @@ from .permissions import ALL_FEATURE_KEYS
 
 class DynamicRole(TimeStampedModel):
     """
-    Developer-defined role template bundling feature keys and default hospital units.
-    Completely dynamic: developers can create, rename, edit, or delete roles anytime.
+    Admin-defined role template bundling feature keys and default hospital units.
+    Completely dynamic: admins can create, rename, edit, or delete roles anytime.
     """
 
     name = models.CharField(max_length=120, unique=True)
@@ -35,12 +35,13 @@ class DynamicRole(TimeStampedModel):
 class User(AbstractUser):
     """
     Hospital user account with dynamic per-user feature permissions and
-    hospital-unit scoping (controlled from Developer Panel).
+    hospital-unit scoping (controlled from Admin Panel).
     """
 
     is_developer = models.BooleanField(
         default=False,
-        help_text="Full developer control across all dynamic roles, features, and hospital units.",
+        verbose_name="Master Admin Access",
+        help_text="Full admin control across all dynamic roles, features, and hospital units.",
     )
     job_title = models.CharField(
         max_length=100,
@@ -104,17 +105,23 @@ class User(AbstractUser):
 
     @property
     def is_full_developer(self) -> bool:
+        """Internal master-admin check (superuser or Master Admin Access flag)."""
         return bool(self.is_superuser or self.is_developer)
 
     @property
+    def is_full_admin(self) -> bool:
+        """Full hospital Master Admin access across all units and roles."""
+        return self.is_full_developer
+
+    @property
     def is_super_admin(self) -> bool:
-        """Backward-compatible property for full developer/super-admin checks."""
+        """Backward-compatible property for Master Admin / super-admin checks."""
         return self.is_full_developer
 
     def get_role_display(self) -> str:
         """Human-readable label for topbar, sidebar, and tables."""
-        if self.is_full_developer:
-            return self.job_title or "Developer / Master Admin"
+        if self.is_full_admin:
+            return self.job_title or "Master Admin"
         if self.job_title:
             return self.job_title
         if self.custom_role:
@@ -150,7 +157,7 @@ class User(AbstractUser):
     def is_consulting_doctor(self) -> bool:
         """
         True only when explicitly marked with `appointments.is_doctor`
-        (developer/superuser accounts are NOT treated as doctors unless explicitly flagged).
+        (admin/superuser accounts are NOT treated as doctors unless explicitly flagged).
         """
         if not self.is_active:
             return False

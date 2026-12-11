@@ -1,5 +1,5 @@
 """
-Granular feature permission registry for dynamic, developer-controlled access.
+Granular feature permission registry for dynamic, admin-controlled access.
 No fixed role names are hardcoded anywhere in permission checks.
 """
 

@@ -66,6 +66,15 @@ def get_sidebar_navigation(request):
                 },
             )
         )
+        patient_items.append(
+            _item(
+                "Consultation List",
+                "appointments:consultation_list",
+                exact_matches={
+                    "appointments:consultation_list",
+                },
+            )
+        )
     if user.has_any_feature("appointments.view", "appointments.book"):
         patient_items.append(
             _item(
@@ -232,7 +241,7 @@ def get_sidebar_navigation(request):
             }
         )
 
-    # 6. Developer Panel / Management (Consolidated Meaningful Entries + Tabbed Workspaces)
+    # 6. Admin Panel / Management (Consolidated Meaningful Entries + Tabbed Workspaces)
     mgmt_items = []
     if user.has_feature("reports.view"):
         mgmt_items.append(
@@ -290,7 +299,7 @@ def get_sidebar_navigation(request):
         raw_groups.append(
             {
                 "key": "management",
-                "label": "Developer Panel" if user.is_full_developer else "Management",
+                "label": "Admin Panel" if user.is_full_admin else "Management",
                 "icon": "sliders",
                 "items": mgmt_items,
                 "is_active": False,

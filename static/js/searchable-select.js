@@ -797,6 +797,7 @@
     const dataEl = scope.querySelector('#opdFeeDefaultsData') || document.querySelector('#opdFeeDefaultsData');
     const unitSel = scope.querySelector('#id_billing_unit');
     const docSel = scope.querySelector('#id_doctor');
+    const srvSel = scope.querySelector('#id_consult_service');
     const feeInp = scope.querySelector('#id_consult_fee');
     const descInp = scope.querySelector('#id_consult_description');
     const pushCb = scope.querySelector('input[name="push_consult_fee"]');
@@ -804,12 +805,13 @@
     const fieldsWrap = scope.querySelector('#opdFeeFieldsWrap');
     if (!feeInp) return;
 
-    let defaultsData = { doctor_fees: {}, unit_consult_services: {} };
+    let defaultsData = { doctor_fees: {}, unit_consult_services: {}, unit_services: {} };
     if (dataEl) {
       try {
         defaultsData = JSON.parse(dataEl.textContent || '{}') || defaultsData;
       } catch (e) {}
     }
+    if (!defaultsData.unit_services) defaultsData.unit_services = {};
 
     feeInp.addEventListener('input', () => {
       feeInp.dataset.userEdited = '1';
@@ -820,26 +822,82 @@
       });
     }
 
-    function refreshFeeDefaults() {
+    function cleanDisplayName(sel) {
+      const opt = sel && sel.options[sel.selectedIndex];
+      return opt && opt.value ? opt.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim() : '';
+    }
+
+    function findSelectedService() {
+      if (!srvSel || !srvSel.value) return null;
+      const unitId = unitSel ? String(unitSel.value || '') : '';
+      const list = defaultsData.unit_services[unitId] || [];
+      return list.find((s) => String(s.id) === String(srvSel.value)) || null;
+    }
+
+    function applyServiceOptionsForUnit(preserveExisting, preferredServiceId) {
+      if (!srvSel) return;
+      const unitId = unitSel ? String(unitSel.value || '') : '';
+      const list = defaultsData.unit_services[unitId] || [];
+      const prevVal = String(srvSel.value || '');
+
+      srvSel.innerHTML = '';
+      const blankOpt = document.createElement('option');
+      blankOpt.value = '';
+      blankOpt.textContent = '-- Custom / Doctor Fee Only --';
+      srvSel.appendChild(blankOpt);
+
+      list.forEach((s) => {
+        const opt = document.createElement('option');
+        opt.value = String(s.id);
+        opt.textContent = s.label || `${s.name} (₹${s.price})`;
+        opt.dataset.price = s.price || '0.00';
+        opt.dataset.name = s.name || '';
+        srvSel.appendChild(opt);
+      });
+
+      const prefStr = preferredServiceId != null ? String(preferredServiceId) : '';
+      if (prefStr && list.some((s) => String(s.id) === prefStr)) {
+        srvSel.value = prefStr;
+      } else if (preserveExisting && prevVal && list.some((s) => String(s.id) === prevVal)) {
+        srvSel.value = prevVal;
+      } else {
+        const defaultConsult = list.find((s) => s.is_consult);
+        srvSel.value = defaultConsult ? String(defaultConsult.id) : '';
+      }
+      if (window.SearchableSelect) window.SearchableSelect.refresh(srvSel);
+    }
+
+    function refreshFeeDefaults(opts = {}) {
+      const forceReset = !!opts.force;
       const unitId = unitSel ? String(unitSel.value || '') : '';
       const docId = docSel ? String(docSel.value || '') : '';
       const docFees = defaultsData.doctor_fees || {};
-      const unitSrvs = defaultsData.unit_consult_services || {};
-      const unitSrv = unitSrvs[unitId] || null;
+      const chosenSrv = findSelectedService();
+      const unitConsultFallback = (defaultsData.unit_consult_services || {})[unitId] || null;
       const docFeeNum = parseFloat(docFees[docId] || '0') || 0;
-      const srvFeeNum = unitSrv ? parseFloat(unitSrv.price || '0') || 0 : 0;
-      const chosenFee = docFeeNum > 0 ? docFeeNum : srvFeeNum;
+
+      let chosenFee = 0;
+      if (chosenSrv) {
+        chosenFee = parseFloat(chosenSrv.price || '0') || 0;
+      } else {
+        const srvFallbackFee = !srvSel && unitConsultFallback ? parseFloat(unitConsultFallback.price || '0') || 0 : 0;
+        chosenFee = docFeeNum > 0 ? docFeeNum : srvFallbackFee;
+      }
+
+      if (forceReset) {
+        delete feeInp.dataset.userEdited;
+        if (descInp) delete descInp.dataset.userEdited;
+      }
 
       if (feeInp.dataset.userEdited !== '1') {
         feeInp.value = chosenFee.toFixed(2);
       }
       if (descInp && descInp.dataset.userEdited !== '1') {
-        const docOpt = docSel && docSel.options[docSel.selectedIndex];
-        const unitOpt = unitSel && unitSel.options[unitSel.selectedIndex];
-        const rawDoc = docOpt && docOpt.value ? docOpt.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim() : '';
-        const unitName = unitOpt && unitOpt.value ? unitOpt.textContent.trim() : '';
-        if (unitSrv && unitSrv.name) {
-          descInp.value = rawDoc ? `${unitSrv.name} (${rawDoc})` : unitSrv.name;
+        const rawDoc = cleanDisplayName(docSel);
+        const unitName = cleanDisplayName(unitSel);
+        const activeSrv = chosenSrv || (!srvSel ? unitConsultFallback : null);
+        if (activeSrv && activeSrv.name) {
+          descInp.value = rawDoc ? `${activeSrv.name} (${rawDoc})` : activeSrv.name;
         } else if (unitName) {
           descInp.value = rawDoc ? `${unitName} OPD Consultation (${rawDoc})` : `${unitName} OPD Consultation`;
         } else {
@@ -853,12 +911,59 @@
       const active =
         (pushCb ? pushCb.checked : true) || (instantCb ? instantCb.checked : false);
       fieldsWrap.classList.toggle('opacity-50', !active);
-      fieldsWrap.querySelectorAll('input').forEach((inp) => {
-        inp.disabled = !active;
+      fieldsWrap.querySelectorAll('input, select').forEach((el) => {
+        el.disabled = !active;
       });
+      if (srvSel && window.SearchableSelect) {
+        window.SearchableSelect.refresh(srvSel);
+      }
     }
 
-    if (unitSel) unitSel.addEventListener('change', refreshFeeDefaults);
+    if (unitSel) {
+      unitSel.addEventListener('change', () => {
+        applyServiceOptionsForUnit(false);
+        refreshFeeDefaults({ force: true });
+      });
+    }
+    if (srvSel) {
+      srvSel.addEventListener('searchable-select:quick-added', (e) => {
+        const detail = e.detail || {};
+        const rec = detail.record;
+        if (!rec || rec.id == null) return;
+        const targetUid = String(rec.unit_id || (unitSel ? unitSel.value : '') || '');
+        if (!targetUid) return;
+        const priceStr = (parseFloat(rec.price || '0') || 0).toFixed(2);
+        const isConsult = String(rec.category || '').toUpperCase() === 'CONSULTATION';
+        const entry = {
+          id: String(rec.id),
+          name: rec.name || rec.label || String(rec.id),
+          price: priceStr,
+          tax: rec.tax || '0.00',
+          category: rec.category || '',
+          is_consult: isConsult,
+          label: `${rec.name || rec.label} (₹${priceStr})`,
+        };
+        if (!Array.isArray(defaultsData.unit_services[targetUid])) {
+          defaultsData.unit_services[targetUid] = [];
+        }
+        if (!defaultsData.unit_services[targetUid].some((x) => String(x.id) === entry.id)) {
+          defaultsData.unit_services[targetUid].unshift(entry);
+        }
+        if (isConsult) {
+          if (!defaultsData.unit_consult_services) defaultsData.unit_consult_services = {};
+          defaultsData.unit_consult_services[targetUid] = entry;
+        }
+        e.preventDefault();
+        if (unitSel && String(unitSel.value || '') !== targetUid) {
+          unitSel.value = targetUid;
+          if (window.SearchableSelect) window.SearchableSelect.refresh(unitSel);
+          unitSel.dispatchEvent(new Event('change'));
+        }
+        applyServiceOptionsForUnit(false, entry.id);
+        refreshFeeDefaults({ force: true });
+      });
+      srvSel.addEventListener('change', () => refreshFeeDefaults({ force: true }));
+    }
     if (docSel) {
       docSel.addEventListener(
         'searchable-select:quick-added',
@@ -872,7 +977,7 @@
         },
         true
       );
-      docSel.addEventListener('change', refreshFeeDefaults);
+      docSel.addEventListener('change', () => refreshFeeDefaults({ force: false }));
     }
     if (pushCb) {
       pushCb.addEventListener('change', () => {
@@ -886,6 +991,7 @@
         syncVisibility();
       });
     }
+    applyServiceOptionsForUnit(true);
     syncVisibility();
   };
   // Prevent clicking a <label> from activating the hidden native <select> popup;

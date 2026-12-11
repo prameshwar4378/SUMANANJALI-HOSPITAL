@@ -222,8 +222,14 @@ def export_report_excel(request, data):
     )
     # Apply explicit formats row-by-row on KPI column B
     for row_idx in range(5, 5 + len(kpi_rows)):
+        label_val = str(ws_exec.cell(row=row_idx, column=1).value or "")
         cell_b = ws_exec.cell(row=row_idx, column=2)
-        if isinstance(cell_b.value, float):
+        if "Wait Time" in label_val or "(mins)" in label_val:
+            if isinstance(cell_b.value, float):
+                cell_b.number_format = "0.0"
+            elif isinstance(cell_b.value, int):
+                cell_b.number_format = INTEGER_NUMBER_FORMAT
+        elif isinstance(cell_b.value, float):
             cell_b.number_format = CURRENCY_NUMBER_FORMAT
         elif isinstance(cell_b.value, int):
             cell_b.number_format = INTEGER_NUMBER_FORMAT

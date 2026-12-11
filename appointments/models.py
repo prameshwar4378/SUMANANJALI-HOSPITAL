@@ -215,8 +215,11 @@ class Appointment(TimeStampedModel):
     def wait_minutes(self):
         if not self.checked_in_at:
             return None
-        start_point = self.consult_started_at or self.precheck_started_at
-        if not start_point:
+        if self.consult_started_at:
+            start_point = self.consult_started_at
+        elif self.precheck_started_at and not self.is_actively_waiting:
+            start_point = self.precheck_started_at
+        else:
             return None
         delta = start_point - self.checked_in_at
         return max(0, int(delta.total_seconds() // 60))

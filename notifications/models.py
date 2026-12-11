@@ -6,7 +6,6 @@ EVENT_CHOICES = [
     ('PATIENT_REGISTER', 'Patient Registration Welcome'),
     ('APPOINTMENT_BOOKED', 'Scheduled Appointment Confirmation'),
     ('WALKIN_TOKEN', 'Walk-In / Check-In Token Slip'),
-    ('TOKEN_CALLED', 'OPD Queue Token Call Alert'),
     ('APPOINTMENT_COMPLETED', 'Consultation Completion Summary'),
     ('FOLLOWUP_REMINDER', 'Follow-Up Recall Reminder'),
     ('MEDICINE_RX', 'Medicine / Eye-Drop Prescription'),

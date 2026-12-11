@@ -92,7 +92,7 @@
           <button type="button" onclick="triggerBridgeLifecycle('restart')" class="h-8 px-3 rounded-md border border-input bg-background hover:bg-muted text-xs font-semibold cursor-pointer">
             Restart Bridge
           </button>
-          <button type="button" onclick="openUnlinkConfirmModal()" class="h-8 px-3 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer">
+          <button type="button" id="waUnlinkSwitchBtn" onclick="openUnlinkConfirmModal()" class="h-8 px-3 rounded-md border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 text-xs font-semibold cursor-pointer {% if health.status == 'QR_READY' or health.status == 'OFFLINE' or health.status == 'AUTH_ERROR' %}hidden{% elif health.status != 'READY' and not health.hasSavedSession %}hidden{% endif %}">
             Unlink / Switch Account
           </button>
         </div>
@@ -301,11 +301,20 @@
       qrBox.classList.add('hidden');
       offBox.classList.add('hidden');
 
+      const unlinkBtn = document.getElementById('waUnlinkSwitchBtn');
+      if (unlinkBtn) {
+        const hasLinkedDevice = status === 'READY' || (Boolean(data.hasSavedSession) && status !== 'QR_READY' && status !== 'OFFLINE' && status !== 'AUTH_ERROR');
+        unlinkBtn.classList.toggle('hidden', !hasLinkedDevice);
+      }
+
       if (status === 'READY') {
         connBox.classList.remove('hidden');
         document.getElementById('waConnectedAccountName').textContent = data.connectedName || 'WhatsApp Connected';
         document.getElementById('waConnectedPhone').textContent = data.connectedPhone || '';
-        banner.innerHTML = `<span class="font-bold text-emerald-600">Connected & Active</span> — ${data.connectedName || 'WhatsApp'} (${data.connectedPhone || ''})`;
+        banner.replaceChildren(
+          Object.assign(document.createElement('span'), { className: 'font-bold text-emerald-600', textContent: 'Connected & Active' }),
+          document.createTextNode(` — ${data.connectedName || 'WhatsApp'} (${data.connectedPhone || ''})`)
+        );
       } else if (status === 'QR_READY') {
         qrBox.classList.remove('hidden');
         qrImg.src = data.qrDataUrl || ("{% url 'notifications:bridge_qr_image' %}?t=" + Date.now());
@@ -313,7 +322,10 @@
       } else {
         offBox.classList.remove('hidden');
         document.getElementById('waOfflineTitle').textContent = status === 'INITIALIZING' ? 'Bridge Initializing...' : 'Local WhatsApp Bridge Is Not Running';
-        banner.innerHTML = `<span class="font-bold text-rose-600">${status}</span> — ${data.error || 'Launch start_whatsapp_bridge.bat on this PC/server.'}`;
+        banner.replaceChildren(
+          Object.assign(document.createElement('span'), { className: 'font-bold text-rose-600', textContent: status }),
+          document.createTextNode(` — ${data.error || 'Launch start_whatsapp_bridge.bat on this PC/server.'}`)
+        );
       }
     } catch (e) {}
   };

@@ -130,6 +130,18 @@
               }
               return;
             }
+            restoreButtons();
+            const errMsg = data.error || data.message || 'Unable to save. Please check the form and try again.';
+            if (window.AppDialog && typeof window.AppDialog.alert === 'function') {
+              await window.AppDialog.alert({
+                title: 'Request Error',
+                message: errMsg,
+                tone: 'danger',
+              });
+            } else if (window.AppToast && typeof window.AppToast.error === 'function') {
+              window.AppToast.error(errMsg, 'Request Error');
+            }
+            return;
           }
 
           if (!res.ok && res.status >= 500) {
@@ -195,6 +207,33 @@
             'X-Requested-With': 'XMLHttpRequest',
           },
         });
+        if (!res.ok) {
+          let errMsg = `Failed to load form (HTTP ${res.status}).`;
+          const contentType = res.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            try {
+              const data = await res.json();
+              if (data && (data.error || data.message)) errMsg = data.error || data.message;
+            } catch (_) {}
+          }
+          const box = Object.assign(document.createElement('div'), {
+            className: 'p-6 text-center space-y-3 text-xs',
+          });
+          box.append(
+            Object.assign(document.createElement('p'), {
+              className: 'text-rose-600 font-semibold',
+              textContent: errMsg,
+            }),
+            Object.assign(document.createElement('button'), {
+              type: 'button',
+              className: 'h-8 px-4 rounded-md border border-input bg-background cursor-pointer',
+              textContent: 'Close',
+              onclick: () => FormModal.close(),
+            })
+          );
+          dialog.replaceChildren(box);
+          return;
+        }
         const html = await res.text();
         dialog.innerHTML = html;
         initDynamicWidgets(dialog);
@@ -240,6 +279,33 @@
             'X-Requested-With': 'XMLHttpRequest',
           },
         });
+        if (!res.ok) {
+          let errMsg = `Failed to load form (HTTP ${res.status}).`;
+          const contentType = res.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            try {
+              const data = await res.json();
+              if (data && (data.error || data.message)) errMsg = data.error || data.message;
+            } catch (_) {}
+          }
+          const box = Object.assign(document.createElement('div'), {
+            className: 'p-6 text-center space-y-3 text-xs',
+          });
+          box.append(
+            Object.assign(document.createElement('p'), {
+              className: 'text-rose-600 font-semibold',
+              textContent: errMsg,
+            }),
+            Object.assign(document.createElement('button'), {
+              type: 'button',
+              className: 'h-8 px-4 rounded-md border border-input bg-background cursor-pointer',
+              textContent: 'Close',
+              onclick: () => FormModal.closeNested(),
+            })
+          );
+          dialog.replaceChildren(box);
+          return;
+        }
         const html = await res.text();
         dialog.innerHTML = html;
         initDynamicWidgets(dialog);
